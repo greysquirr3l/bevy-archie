@@ -60,7 +60,7 @@ dualsense-rs = { version = "0.6", optional = true }
 
 [dev-dependencies]
 bevy = { version = "0.20", default-features = true }
-approx = "0.5"  # For floating point comparisons in tests
+approx = "0.7"  # For floating point comparisons in tests
 
 [[example]]
 name = "basic_input"
