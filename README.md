@@ -129,9 +129,9 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-bevy_archie = "0.4"
+bevy_archie = "0.6"
 # Or with specific features:
-bevy_archie = { version = "0.4", features = ["full"] }
+bevy_archie = { version = "0.6", features = ["full"] }
 # Or from a local checkout:
 # bevy_archie = { path = "path/to/bevy-archie" }
 ```
