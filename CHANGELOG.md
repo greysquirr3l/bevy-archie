@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
 ### Added
 
 - **Eight previously-orphaned modules are now compiled and exported.** `virtual_input`,
@@ -79,6 +81,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prefix selects the `Template` codegen path instead. `cargo` is unaffected either way — the
   bare form compiles and produces the same component — so this only clears the editor
   diagnostic
+
+### Security
+
+- **`networking` is now compiled and exported, which changes the crate's trust surface.**
+  `deserialize_diffs` accepts arbitrary bytes and returns `ActionDiff`s with no authentication,
+  authorization, or size limit. `NetworkedInput::receive_diffs` accepts an unbounded iterator.
+  Treat both as untrusted input and gate them behind an authenticated transport — see the
+  updated [Security Considerations](SECURITY.md#input-validation)
+- **`testing` (`MockInput`, `MockInputPlugin`) is now exported.** It injects synthetic input that
+  bypasses hardware entirely; do not register `MockInputPlugin` in a shipping build
+- **Per-player input does not authenticate player identity.** `PlayerActionState`,
+  `PlayerInputBuffers`, and `PlayerChordBindings` resolve ownership from the local
+  `ControllerOwnership` resource. In multiplayer, verify a client's claimed `PlayerId` matches
+  the one you assigned before applying its input
 
 ## [0.5.0] - 2026-10-26
 

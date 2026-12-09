@@ -6,6 +6,7 @@ We release patches for security vulnerabilities. Currently supported versions:
 
 | Version | Supported          |
 | ------- | ------------------ |
+| 0.6.x   | :white_check_mark: |
 | 0.5.x   | :white_check_mark: |
 | 0.4.x   | :white_check_mark: |
 
@@ -47,7 +48,17 @@ This library processes controller input from hardware devices. While the library
 
 * Controller input is read through Bevy's gamepad abstraction layer
 * Configuration files are loaded from TOML, via Bevy's `SettingsPlugin`, and should be validated before use
-* The library does not process untrusted network input by default
+* The `networking` module serializes and deserializes action diffs as JSON
+  (`serialize_diffs` / `deserialize_diffs`). These helpers are transport-agnostic and are **not**
+  authenticated, encrypted, or size-limited by this library. Treat every byte passed to
+  `deserialize_diffs` as untrusted: authenticate and authorize the sender at the transport layer,
+  enforce a maximum payload size before deserializing, and never trust an `ActionDiff` you did not
+  verify. A peer that can write to your input stream can drive any action in your game
+* `ActionDiffBuffer` is bounded by `max_size` so a local peer cannot grow it without limit, but
+  `NetworkedInput::receive_diffs` accepts an unbounded iterator — bound it before calling
+* The `testing` module (`MockInput`, `MockInputPlugin`) injects synthetic input that bypasses
+  hardware entirely. Do not register `MockInputPlugin` in a shipping build: any code path that can
+  reach it can drive player actions without a physical controller
 
 ### Data Privacy
 
@@ -83,6 +94,13 @@ When using this library:
 2. Implement rate limiting if allowing users to save configurations frequently
 3. Sanitize file paths if allowing custom configuration locations
 4. Use the library's safe APIs and avoid `unsafe` code blocks where possible
+5. In multiplayer, replicate *intent* through an authenticated transport rather than relying on
+   `networking`'s JSON helpers for trust. Validate every received `ActionDiff` against the sending
+   player's authority before applying it
+6. When using per-player input (`PlayerActionState`, `PlayerInputBuffers`,
+   `PlayerChordBindings`), verify that the `PlayerId` a client claims matches the one your
+   `ControllerOwnership` assigned to it. The library resolves ownership from the local
+   `ControllerOwnership` resource and does not authenticate remote player identity
 
 ## Acknowledgments
 
