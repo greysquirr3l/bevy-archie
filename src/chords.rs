@@ -512,7 +512,7 @@ pub fn update_chord_actions(
 /// System that evaluates per-player chord bindings.
 ///
 /// Each player's chords are matched against that player's own gamepad (from
-/// [`ControllerOwnership`](crate::multiplayer::ControllerOwnership)) so a chord
+/// [`ControllerOwnership`]) so a chord
 /// pressed by one player never fires for another.
 #[expect(
     clippy::too_many_arguments,

@@ -498,8 +498,8 @@ impl<A: Actionlike> ActionState<A> {
     /// Get the signed value of an action (-1.0 - 1.0).
     ///
     /// Unlike [`ActionState::value`], this is not clamped to the positive range,
-    /// so it can represent a [`VirtualAxis`](crate::virtual_input::VirtualAxis)
-    /// composite. Falls back to [`ActionState::value`] when no signed value is set.
+    /// so it can represent a [`VirtualAxis`] composite. Falls back to
+    /// [`ActionState::value`] when no signed value is set.
     #[must_use]
     pub fn signed_value(&self, action: A) -> f32 {
         self.signed_values

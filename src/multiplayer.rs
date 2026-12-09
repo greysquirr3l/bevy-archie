@@ -221,7 +221,7 @@ pub fn handle_controller_disconnections(
 /// that gamepad, so two players pressing the same button no longer bleed into
 /// one another. A player without a gamepad falls back to keyboard and mouse.
 ///
-/// The global [`ActionState`](crate::actions::ActionState) resource remains the
+/// The global [`ActionState`] resource remains the
 /// union of every player's state, so single-player code keeps working.
 ///
 /// ```rust,no_run
@@ -329,7 +329,7 @@ impl<A: Actionlike> PlayerActionState<A> {
 
 /// Per-player action bindings, keyed by [`PlayerId`].
 ///
-/// Falls back to the global [`ActionMap`](crate::actions::ActionMap) for any
+/// Falls back to the global [`ActionMap`] for any
 /// player without an override, so only the bindings a player actually rebinds
 /// need an entry here.
 #[derive(Resource, Debug, Clone, Default)]
