@@ -515,13 +515,14 @@ This project follows [Semantic Versioning](https://semver.org/):
 
 ### Compatibility
 
-- **Bevy 0.20.x**: Current version (0.5.x)
+- **Bevy 0.20.x**: Current version (0.6.x)
 - Older Bevy versions are maintained on the `bevy-0.19` and `bevy-0.18` branches
 
 ### Deprecated Features
 
 - `ControllerConfig::load_or_default`, `load_from_file`, `save_default`, `save_to_file`, and
-  `default_config_path` — use Bevy's `SettingsPlugin` instead. Removed in `0.6.0`.
+  `default_config_path` — use Bevy's `SettingsPlugin` instead. Still present in `0.6.0`; the
+  removal has not shipped yet.
 
 ### Removed Features
 
@@ -554,6 +555,7 @@ When contributing, please:
 
 ---
 
+[0.6.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.5.0..v0.6.0
 [0.5.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.4.1..v0.5.0
 [0.4.1]: https://github.com/greysquirr3l/bevy-archie/compare/v0.4.0..v0.4.1
 [0.4.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.3.0..v0.4.0
