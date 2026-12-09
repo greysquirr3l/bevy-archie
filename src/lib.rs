@@ -57,6 +57,9 @@
 
 pub mod action_modifiers;
 pub mod actions;
+pub mod build_helpers;
+pub mod chords;
+pub mod conditions;
 pub mod config;
 pub mod constants;
 pub mod debug;
@@ -67,12 +70,17 @@ pub mod icons;
 pub mod input_buffer;
 pub mod motion;
 pub mod multiplayer;
+pub mod networking;
 pub mod plugin;
 pub mod profiles;
 #[cfg(feature = "remapping")]
 pub mod remapping;
+pub mod state_machine;
+pub mod testing;
+pub mod touch_joystick;
 pub mod touchpad;
 pub mod virtual_cursor;
+pub mod virtual_input;
 #[cfg(feature = "virtual_keyboard")]
 pub mod virtual_keyboard;
 
@@ -80,20 +88,44 @@ pub mod prelude {
     //! Convenient imports for common use cases.
 
     pub use crate::action_modifiers::{ActionModifier, ModifiedActionEvent, ModifierConfig};
-    pub use crate::actions::{ActionMap, ActionState, GameAction};
+    pub use crate::actions::{ActionMap, ActionState, Actionlike, GameAction, InputBinding};
+    pub use crate::chords::{
+        ButtonChord, ChordBinding, ChordBindings, ChordStrategy, ClashStrategy, ModifierKey,
+        PlayerChordBindings,
+    };
+    pub use crate::conditions::{
+        ConditionContext, Conditionable, ConditionalBinding, ConditionsPlugin, InputCondition,
+    };
     pub use crate::config::{ControllerConfig, ControllerLayout};
     pub use crate::debug::{InputDebugger, InputPlayback, InputRecorder};
     pub use crate::detection::{InputDevice, InputDeviceState};
     pub use crate::gyro::{AccelData, GyroData, MotionConfig, MotionGesture};
     pub use crate::haptics::{RumbleController, RumbleIntensity, RumblePattern, RumbleRequest};
     pub use crate::icons::{ControllerIconAssets, IconSize};
-    pub use crate::input_buffer::{Combo, ComboRegistry, InputBuffer};
-    pub use crate::multiplayer::{ControllerOwnership, Player, PlayerId};
+    pub use crate::input_buffer::{
+        Combo, ComboDetected, ComboRegistry, InputBuffer, PlayerInputBuffers,
+    };
+    pub use crate::multiplayer::{
+        ControllerOwnership, Player, PlayerActionMap, PlayerActionState, PlayerId,
+    };
+    pub use crate::networking::{ActionDiff, ActionDiffBuffer, NetworkedInput};
     pub use crate::plugin::ControllerPlugin;
     pub use crate::profiles::{
         ControllerModel, ControllerProfile, DetectedController, ProfileRegistry,
     };
+    pub use crate::state_machine::{
+        InputStateMachine, StateMachineBuilder, StateMachinePlugin, StateTransitionEvent,
+        TriggerType,
+    };
+    pub use crate::testing::{MockInput, MockInputPlugin};
+    pub use crate::touch_joystick::{
+        JoystickSide, TouchJoystick, TouchJoystickEvent, TouchJoystickPlugin, TouchJoystickSettings,
+    };
     pub use crate::touchpad::{TouchpadConfig, TouchpadData, TouchpadGesture};
+    pub use crate::virtual_input::{
+        PlayerVirtualAxisBindings, PlayerVirtualDPadBindings, VirtualAxis, VirtualAxisBindings,
+        VirtualButton, VirtualDPad, VirtualDPad3D, VirtualDPadBindings,
+    };
 
     #[cfg(feature = "remapping")]
     pub use crate::remapping::{RemapButton, RemapEvent, RemappingState, StartRemapEvent};

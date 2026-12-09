@@ -19,6 +19,7 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::any::TypeId;
+use std::sync::Arc;
 
 /// A condition that determines whether an input binding should trigger.
 #[derive(Debug, Clone, Default)]
@@ -163,33 +164,54 @@ impl std::ops::Not for InputCondition {
 }
 
 /// A condition based on Bevy state.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct StateCondition {
     /// The `TypeId` of the state type
-    #[expect(dead_code, reason = "stored for future state comparison functionality")]
     state_type_id: TypeId,
     /// Function to check if the current state matches
-    #[expect(dead_code, reason = "stored for future state comparison functionality")]
-    check_fn: fn(&World) -> bool,
+    check_fn: Arc<dyn Fn(&World) -> bool + Send + Sync>,
     /// Name for debugging
     state_name: &'static str,
 }
 
+impl std::fmt::Debug for StateCondition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StateCondition")
+            .field("state_type_id", &self.state_type_id)
+            .field("state_name", &self.state_name)
+            .finish_non_exhaustive()
+    }
+}
+
 impl StateCondition {
     /// Create a new state condition.
-    pub fn new<S: States>(_expected: S) -> Self {
+    ///
+    /// The condition matches when `world` contains a [`State<S>`] resource whose
+    /// current value equals `expected`. A missing `State<S>` resource evaluates
+    /// to `false` rather than panicking.
+    #[must_use]
+    pub fn new<S: States>(expected: S) -> Self {
         Self {
             state_type_id: TypeId::of::<S>(),
-            check_fn: {
-                // We need to capture the expected state value
-                // This is a simplified version - in production you'd use a different approach
-                |_world| {
-                    // This is a placeholder - actual implementation would use world access
-                    true
-                }
-            },
+            check_fn: Arc::new(move |world: &World| {
+                world
+                    .get_resource::<State<S>>()
+                    .is_some_and(|state| state.get() == &expected)
+            }),
             state_name: std::any::type_name::<S>(),
         }
+    }
+
+    /// Check whether the world is currently in the expected state.
+    #[must_use]
+    pub fn check(&self, world: &World) -> bool {
+        (self.check_fn)(world)
+    }
+
+    /// Get the state type id for debugging.
+    #[must_use]
+    pub fn state_type_id(&self) -> TypeId {
+        self.state_type_id
     }
 
     /// Get the state type name for debugging.
@@ -220,17 +242,14 @@ impl ResourceCondition {
 
     /// Check if the resource exists in the world.
     ///
-    /// # Panics
-    ///
-    /// Panics if the resource type ID is not registered with the world.
+    /// Returns `false` if the resource type has never been registered with the
+    /// world's component registry.
     #[must_use]
     pub fn check(&self, world: &World) -> bool {
-        world.contains_resource_by_id(
-            world
-                .components()
-                .get_resource_id(self.resource_type_id)
-                .unwrap(),
-        )
+        world
+            .components()
+            .get_valid_id(self.resource_type_id)
+            .is_some_and(|component_id| world.contains_resource_by_id(component_id))
     }
 
     /// Get the resource type name for debugging.
@@ -281,14 +300,8 @@ impl<'w> ConditionContext<'w> {
         match condition {
             InputCondition::Always => true,
             InputCondition::Never => false,
-            InputCondition::InState(_state_cond) => {
-                // In a real implementation, we'd check the actual state
-                // This is simplified for the example
-                true
-            }
-            InputCondition::NotInState(state_cond) => {
-                !self.evaluate(&InputCondition::InState(state_cond.clone()))
-            }
+            InputCondition::InState(state_cond) => state_cond.check(self.world),
+            InputCondition::NotInState(state_cond) => !state_cond.check(self.world),
             InputCondition::ResourceExists(res_cond) => res_cond.check(self.world),
             InputCondition::ResourceAbsent(res_cond) => !res_cond.check(self.world),
             InputCondition::Custom(id) => self.custom_results.get(id).unwrap_or(false),
@@ -445,6 +458,65 @@ mod tests {
         // NOT NOT X = X
         let cond = InputCondition::custom("test").not().not();
         assert!(matches!(cond, InputCondition::Custom(_)));
+    }
+
+    #[derive(States, Default, Clone, Eq, PartialEq, Debug, Hash)]
+    enum TestState {
+        #[default]
+        Playing,
+        Paused,
+    }
+
+    #[test]
+    fn test_state_condition_matches_current_state() {
+        let mut world = World::new();
+        world.init_resource::<CustomConditionResults>();
+
+        let condition = InputCondition::in_state(TestState::Playing);
+
+        // No `State<TestState>` resource yet: `InState` is false, `NotInState` is true.
+        assert!(world.get_resource::<State<TestState>>().is_none());
+        {
+            let results = world.resource::<CustomConditionResults>();
+            let ctx = ConditionContext::new(&world, results);
+            assert!(!ctx.evaluate(&condition));
+            assert!(ctx.evaluate(&InputCondition::not_in_state(TestState::Playing)));
+        }
+
+        world.insert_resource(State::new(TestState::Playing));
+        {
+            let results = world.resource::<CustomConditionResults>();
+            let ctx = ConditionContext::new(&world, results);
+            assert!(ctx.evaluate(&condition));
+            assert!(!ctx.evaluate(&InputCondition::not_in_state(TestState::Playing)));
+        }
+
+        world.insert_resource(State::new(TestState::Paused));
+        {
+            let results = world.resource::<CustomConditionResults>();
+            let ctx = ConditionContext::new(&world, results);
+            assert!(!ctx.evaluate(&condition));
+            assert!(ctx.evaluate(&InputCondition::not_in_state(TestState::Playing)));
+        }
+    }
+
+    #[test]
+    fn test_state_condition_combined() {
+        let mut world = World::new();
+        world.init_resource::<CustomConditionResults>();
+        world.insert_resource(State::new(TestState::Playing));
+
+        let condition =
+            InputCondition::in_state(TestState::Playing).and(InputCondition::custom("can_jump"));
+        let mut results = CustomConditionResults::default();
+        results.set("can_jump", false);
+
+        let ctx = ConditionContext::new(&world, &results);
+        assert!(!ctx.evaluate(&condition));
+
+        results.set("can_jump", true);
+        let ctx = ConditionContext::new(&world, &results);
+        assert!(ctx.evaluate(&condition));
     }
 
     #[test]

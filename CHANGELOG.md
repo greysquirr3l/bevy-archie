@@ -7,8 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
+### Added
+
+- **Eight previously-orphaned modules are now compiled and exported.** `virtual_input`,
+  `testing`, `conditions`, `chords`, `state_machine`, `networking`, `touch_joystick`, and
+  `build_helpers` existed on disk but had no `pub mod` declaration in `src/lib.rs`, so they were
+  never compiled, could not be imported, and had no Cargo feature. They are now declared modules
+  with prelude re-exports, and `ControllerPlugin` registers their types and systems
+- **`ActionState<A>` and `ActionMap<A>` are generic over the action type**, defaulting to
+  `GameAction`, so every existing call site compiles unchanged. Custom action types implementing
+  `Actionlike` can now drive their own `ActionState` instead of being locked to `GameAction`
+- **`ActionState` gains signed and dual-axis value channels.** `signed_value` and `dual_axis`
+  are new accessors backed by `set_signed_value` / `set_dual_axis`. `value` keeps its existing
+  0.0–1.0 clamp, so negative composites are no longer unrepresentable
+- **`VirtualAxisBindings` and `VirtualDPadBindings` resources.** Bind a `VirtualAxis` or
+  `VirtualDPad` to a `GameAction` and `update_action_state` layers the composite on top of the
+  raw bindings, writing `signed_value` / `dual_axis` respectively
+- **`ChordBindings` and `ChordStrategy` resources**, plus the `update_chord_actions` system.
+  Register `ChordBinding`s, and the system resolves clashes with the configured `ClashStrategy`
+  and applies the winners to `ActionState`
+- **`StateMachinePlugin<S, A>` now actually drives transitions.** The previous
+  `StateMachinePlugin` registered no systems. `process_state_machine::<S, A>` evaluates
+  `InputStateMachine` against `ActionState<A>` each frame, writes `NextState<S>`, and emits
+  `StateTransitionEvent<S>`. It runs in `PreUpdate` so transitions apply in the same frame
+- **`MockInput` now forwards gamepad state.** `sync_mock_input_to_bevy` previously dropped
+  gamepad buttons and axes entirely. It now spawns a `Gamepad` component, mirrors buttons and all
+  `GamepadAxis` values into it, and forwards mouse motion/scroll into `AccumulatedMouseMotion` /
+  `AccumulatedMouseScroll`. The system runs `.after(InputSystems)` so Bevy's per-frame input
+  rebuild does not wipe mocked presses
+- **`impl Actionlike for GameAction`**, delegating to the existing inherent methods so
+  `display_name()` / `is_remappable()` / `is_required()` call sites are unchanged
+- **Per-player input state for couch co-op.** `PlayerActionState<A>` and `PlayerActionMap`
+  (keyed by `PlayerId`, held in `src/multiplayer.rs`) scope action state and bindings to a
+  single player. `update_player_action_state` reads each player from their
+  `ControllerOwnership`-assigned gamepad only, so one player pressing Confirm no longer fires it
+  for everyone. The global `ActionState` is rebuilt as the union of every player's state, so
+  existing single-player `Res<ActionState>` code keeps working
+- **`PlayerInputBuffers`**, plus `update_player_input_buffers` and `detect_player_combos`.
+  Each player's combo sequence is buffered separately and `ComboDetected` gained a
+  `player: Option<PlayerId>` field identifying who performed it
+- **`PlayerChordBindings`.** Per-player chord bindings that fall back to the global
+  `ChordBindings` for players without overrides. `ButtonChord::is_pressed_on` evaluates a chord
+  against one specific gamepad, and `update_player_chord_actions` scopes evaluation to each
+  player's own pad — a chord cannot be completed by another player's controller
+- **`PlayerVirtualAxisBindings` and `PlayerVirtualDPadBindings`.** Per-player virtual composites
+  that fall back to the global bindings, applied in `update_player_action_state`
+
 ### Fixed
 
+- **`StateCondition` now evaluates instead of always returning `true`.** `InputCondition::in_state`
+  and `not_in_state` stored an always-true closure and discarded the expected state. They now
+  read `State<S>` from the world and compare against the expected value, returning `false` when
+  the state resource is absent
+- **`ResourceCondition::check` no longer panics** on an unregistered resource type. It previously
+  called `get_resource_id(...).unwrap()`
+- **`StateTransitionEvent<S>` derives `Message` rather than `Event`**, matching Bevy 0.20's
+  Events → Messages rename, and is registered with `App::add_message`
+- **`InputBuffer::default()` no longer produces a buffer that can never match a combo.**
+  `InputBuffer` derived `Default`, which set `window` to `Duration::ZERO`; every `push` then
+  ran `clean_old_inputs` with a zero-width cutoff and immediately dropped anything not pushed in
+  the same instant, so any multi-frame combo silently failed to match. `InputBuffer` now has a
+  manual `Default` using a 500 ms window, matching `Combo`'s default
+- **`update_action_state` no longer ORs every connected gamepad into one global state.** With
+  four controllers attached, any player's press satisfied every player's action query. Assigned
+  pads now route through `PlayerActionState`; the global resource is the union of those states
 - **`bsn!` example scenes**: Use the `~` template form for `LetterSpacing` in the examples and
   integration tests. `bsn!` expands a bare constructor to
   `<T as FromTemplate>::Template::Variant(..)`, and for a type that relies on the blanket
@@ -17,6 +81,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prefix selects the `Template` codegen path instead. `cargo` is unaffected either way — the
   bare form compiles and produces the same component — so this only clears the editor
   diagnostic
+
+### Security
+
+- **`networking` is now compiled and exported, which changes the crate's trust surface.**
+  `deserialize_diffs` accepts arbitrary bytes and returns `ActionDiff`s with no authentication,
+  authorization, or size limit. `NetworkedInput::receive_diffs` accepts an unbounded iterator.
+  Treat both as untrusted input and gate them behind an authenticated transport — see the
+  updated [Security Considerations](SECURITY.md#input-validation)
+- **`testing` (`MockInput`, `MockInputPlugin`) is now exported.** It injects synthetic input that
+  bypasses hardware entirely; do not register `MockInputPlugin` in a shipping build
+- **Per-player input does not authenticate player identity.** `PlayerActionState`,
+  `PlayerInputBuffers`, and `PlayerChordBindings` resolve ownership from the local
+  `ControllerOwnership` resource. In multiplayer, verify a client's claimed `PlayerId` matches
+  the one you assigned before applying its input
 
 ## [0.5.0] - 2026-10-26
 
@@ -437,13 +515,14 @@ This project follows [Semantic Versioning](https://semver.org/):
 
 ### Compatibility
 
-- **Bevy 0.20.x**: Current version (0.5.x)
+- **Bevy 0.20.x**: Current version (0.6.x)
 - Older Bevy versions are maintained on the `bevy-0.19` and `bevy-0.18` branches
 
 ### Deprecated Features
 
 - `ControllerConfig::load_or_default`, `load_from_file`, `save_default`, `save_to_file`, and
-  `default_config_path` — use Bevy's `SettingsPlugin` instead. Removed in `0.6.0`.
+  `default_config_path` — use Bevy's `SettingsPlugin` instead. Still present in `0.6.0`; the
+  removal has not shipped yet.
 
 ### Removed Features
 
@@ -476,6 +555,7 @@ When contributing, please:
 
 ---
 
+[0.6.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.5.0..v0.6.0
 [0.5.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.4.1..v0.5.0
 [0.4.1]: https://github.com/greysquirr3l/bevy-archie/compare/v0.4.0..v0.4.1
 [0.4.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.3.0..v0.4.0

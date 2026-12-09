@@ -26,8 +26,11 @@
 //! ```
 
 use bevy::prelude::*;
+use bevy::state::state::FreelyMutableState;
 use std::collections::HashMap;
 use std::hash::Hash;
+
+use crate::actions::{ActionState, Actionlike};
 
 /// A state machine that responds to input actions.
 #[derive(Resource, Debug)]
@@ -190,8 +193,8 @@ impl<S, A> Default for InputDrivenState<S, A> {
     }
 }
 
-/// Event emitted when a state transition occurs.
-#[derive(Event, Debug, Clone)]
+/// Message emitted when a state transition occurs.
+#[derive(Message, Debug, Clone)]
 pub struct StateTransitionEvent<S> {
     /// The entity that transitioned (if any)
     pub entity: Option<Entity>,
@@ -353,25 +356,109 @@ pub enum StateMachineSet {
 }
 
 /// Plugin for state machine integration.
-pub struct StateMachinePlugin;
+///
+/// Add this plugin for each `(state, action)` pair you want to drive:
+///
+/// ```rust,no_run
+/// # use bevy::prelude::*;
+/// # use bevy_archie::actions::GameAction;
+/// # use bevy_archie::state_machine::{InputStateMachine, StateMachinePlugin};
+/// # #[derive(States, Default, Clone, Eq, PartialEq, Debug, Hash)]
+/// # enum PlayerState { #[default] Idle, Running }
+/// # let mut machine = InputStateMachine::<PlayerState, GameAction>::new();
+/// # machine.add_transition(PlayerState::Idle, GameAction::Right, PlayerState::Running);
+/// App::new()
+///     .init_state::<PlayerState>()
+///     .insert_resource(machine)
+///     .add_plugins(StateMachinePlugin::<PlayerState, GameAction>::default());
+/// ```
+pub struct StateMachinePlugin<S, A>(std::marker::PhantomData<fn() -> (S, A)>);
 
-impl Plugin for StateMachinePlugin {
+impl<S, A> Default for StateMachinePlugin<S, A> {
+    fn default() -> Self {
+        Self(std::marker::PhantomData)
+    }
+}
+
+impl<S, A> Plugin for StateMachinePlugin<S, A>
+where
+    S: FreelyMutableState,
+    A: Actionlike,
+{
     fn build(&self, app: &mut App) {
-        app.configure_sets(
-            Update,
-            (
-                StateMachineSet::ProcessInput,
-                StateMachineSet::Transition,
-                StateMachineSet::PostTransition,
+        app.add_message::<StateTransitionEvent<S>>()
+            .configure_sets(
+                PreUpdate,
+                (
+                    StateMachineSet::ProcessInput,
+                    StateMachineSet::Transition,
+                    StateMachineSet::PostTransition,
+                )
+                    .chain(),
             )
-                .chain(),
-        );
+            .add_systems(
+                PreUpdate,
+                // `StateTransition` runs between `PreUpdate` and `Update`, so
+                // queueing here means the transition applies in the same frame.
+                process_state_machine::<S, A>
+                    .in_set(StateMachineSet::ProcessInput)
+                    .after(crate::actions::update_action_state)
+                    .run_if(resource_exists::<InputStateMachine<S, A>>),
+            );
+    }
+}
+
+/// Evaluate the state machine against the current action state and queue transitions.
+///
+/// For every action this system looks up a transition out of the current [`State<S>`]
+/// whose [`TriggerType`] matches the action's current edge state. A matching
+/// transition writes [`NextState<S>`] and emits a [`StateTransitionEvent<S>`].
+pub fn process_state_machine<S, A>(
+    machine: Res<InputStateMachine<S, A>>,
+    state: Res<State<S>>,
+    actions: Res<ActionState<A>>,
+    mut next_state: ResMut<NextState<S>>,
+    mut transitions: MessageWriter<StateTransitionEvent<S>>,
+) where
+    S: FreelyMutableState,
+    A: Actionlike,
+{
+    let current = state.get();
+
+    for action in A::all() {
+        let trigger = if actions.just_pressed(action) {
+            TriggerType::JustPressed
+        } else if actions.just_released(action) {
+            TriggerType::JustReleased
+        } else if actions.pressed(action) {
+            TriggerType::Pressed
+        } else {
+            TriggerType::Released
+        };
+
+        let Some(target) = machine.get_transition(current, &action, trigger) else {
+            continue;
+        };
+
+        if target == current {
+            continue;
+        }
+
+        let target = target.clone();
+        next_state.set(target.clone());
+        transitions.write(StateTransitionEvent {
+            entity: None,
+            from: current.clone(),
+            to: target,
+            trigger,
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actions::GameAction;
 
     #[derive(States, Clone, Eq, PartialEq, Debug, Hash, Default)]
     enum TestState {
@@ -462,5 +549,63 @@ mod tests {
         assert_eq!(graph.states.len(), 3);
         // Should have 2 edges
         assert_eq!(graph.edges.len(), 2);
+    }
+
+    #[test]
+    fn test_process_state_machine_drives_next_state_and_emits_event() {
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::state::app::StatesPlugin,
+            StateMachinePlugin::<TestState, GameAction>::default(),
+        ));
+        app.init_state::<TestState>();
+        app.insert_resource(ActionState::<GameAction>::default());
+
+        let mut machine = InputStateMachine::<TestState, GameAction>::new();
+        machine.add_transition(TestState::Idle, GameAction::Confirm, TestState::Jumping);
+        app.insert_resource(machine);
+
+        // No input: nothing happens.
+        app.update();
+        assert_eq!(
+            app.world().resource::<State<TestState>>().get(),
+            &TestState::Idle
+        );
+
+        // Press Confirm: transition Idle -> Jumping.
+        app.world_mut()
+            .resource_mut::<ActionState<GameAction>>()
+            .set_pressed(GameAction::Confirm, true);
+        app.update();
+
+        assert_eq!(
+            app.world().resource::<State<TestState>>().get(),
+            &TestState::Jumping
+        );
+    }
+
+    #[test]
+    fn test_process_state_machine_ignores_self_transitions() {
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::state::app::StatesPlugin,
+            StateMachinePlugin::<TestState, GameAction>::default(),
+        ));
+        app.init_state::<TestState>();
+        app.insert_resource(ActionState::<GameAction>::default());
+
+        let mut machine = InputStateMachine::<TestState, GameAction>::new();
+        machine.add_transition(TestState::Idle, GameAction::Confirm, TestState::Idle);
+        app.insert_resource(machine);
+
+        app.world_mut()
+            .resource_mut::<ActionState<GameAction>>()
+            .set_pressed(GameAction::Confirm, true);
+        app.update();
+
+        assert!(matches!(
+            app.world().resource::<NextState<TestState>>(),
+            NextState::Unchanged
+        ));
     }
 }

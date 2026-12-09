@@ -4,12 +4,18 @@
 //! allowing detection of input sequences and combos.
 
 use bevy::prelude::*;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::actions::{ActionState, GameAction};
+use crate::multiplayer::{PlayerActionState, PlayerId};
 
 /// Maximum size of input buffer.
 const MAX_BUFFER_SIZE: usize = 32;
+
+/// Retention window used by [`InputBuffer::default`], matching [`Combo`]'s
+/// default window so a freshly-initialised buffer can actually match a combo.
+const DEFAULT_WINDOW: Duration = Duration::from_millis(500);
 
 /// A buffered input entry.
 #[derive(Debug, Clone)]
@@ -23,7 +29,7 @@ pub struct BufferedInput {
 }
 
 /// Input buffer resource for storing recent inputs.
-#[derive(Debug, Clone, Default, Resource)]
+#[derive(Debug, Clone, Resource)]
 pub struct InputBuffer {
     /// Ring buffer of recent inputs.
     pub inputs: Vec<BufferedInput>,
@@ -31,6 +37,12 @@ pub struct InputBuffer {
     pub window: Duration,
     /// Current game time.
     pub current_time: f64,
+}
+
+impl Default for InputBuffer {
+    fn default() -> Self {
+        Self::new(DEFAULT_WINDOW)
+    }
 }
 
 impl InputBuffer {
@@ -198,9 +210,57 @@ pub struct ComboDetected {
     pub combo: String,
     /// The gamepad that performed it.
     pub gamepad: Option<Entity>,
+    /// The player that performed it, when per-player buffering is active.
+    pub player: Option<PlayerId>,
 }
 
-/// System to update input buffer with new inputs.
+/// Per-player input buffers, keyed by [`PlayerId`].
+///
+/// Without this, a combo entered by one player is buffered against the global
+/// [`ActionState`] and fires for everyone. With it, each player's sequence is
+/// tracked separately and [`ComboDetected::player`] says who performed it.
+#[derive(Resource, Debug, Clone, Default)]
+pub struct PlayerInputBuffers {
+    /// Per-player buffers.
+    buffers: HashMap<PlayerId, InputBuffer>,
+}
+
+impl PlayerInputBuffers {
+    /// Create an empty per-player buffer set.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Get a player's buffer, if that player has one.
+    #[must_use]
+    pub fn get(&self, player: PlayerId) -> Option<&InputBuffer> {
+        self.buffers.get(&player)
+    }
+
+    /// Get a player's buffer, inserting an empty one if absent.
+    pub fn entry(&mut self, player: PlayerId) -> &mut InputBuffer {
+        self.buffers.entry(player).or_default()
+    }
+
+    /// Every player that currently has a buffer.
+    pub fn players(&self) -> impl Iterator<Item = PlayerId> + '_ {
+        self.buffers.keys().copied()
+    }
+
+    /// Remove a player's buffer.
+    pub fn remove(&mut self, player: PlayerId) -> Option<InputBuffer> {
+        self.buffers.remove(&player)
+    }
+
+    /// Remove every player's buffer.
+    pub fn clear(&mut self) -> &mut Self {
+        self.buffers.clear();
+        self
+    }
+}
+
+/// System to update the global input buffer with new inputs.
 pub fn update_input_buffer(
     mut buffer: ResMut<InputBuffer>,
     action_state: Res<ActionState>,
@@ -219,6 +279,30 @@ pub fn update_input_buffer(
     }
 }
 
+/// System to update per-player input buffers from each player's action state.
+pub fn update_player_input_buffers(
+    mut buffers: ResMut<PlayerInputBuffers>,
+    players: Res<PlayerActionState>,
+    time: Res<Time>,
+) {
+    let now = time.elapsed_secs_f64();
+
+    for player in players.players() {
+        let Some(state) = players.get(player) else {
+            continue;
+        };
+
+        let buffer = buffers.entry(player);
+        buffer.current_time = now;
+
+        for action in GameAction::all() {
+            if state.just_pressed(*action) {
+                buffer.push(*action, true);
+            }
+        }
+    }
+}
+
 /// System to detect combos.
 pub fn detect_combos(
     buffer: Res<InputBuffer>,
@@ -230,6 +314,31 @@ pub fn detect_combos(
             combo_events.write(ComboDetected {
                 combo: combo_name,
                 gamepad: None,
+                player: None,
+            });
+        }
+    }
+}
+
+/// System to detect combos per player.
+///
+/// Emits a [`ComboDetected`] tagged with the performing player, so one player
+/// entering a sequence no longer fires it for the whole couch.
+pub fn detect_player_combos(
+    buffers: Res<PlayerInputBuffers>,
+    registry: Res<ComboRegistry>,
+    mut combo_events: MessageWriter<ComboDetected>,
+) {
+    for player in buffers.players() {
+        let Some(buffer) = buffers.get(player) else {
+            continue;
+        };
+
+        for combo_name in registry.check_combos(buffer) {
+            combo_events.write(ComboDetected {
+                combo: combo_name,
+                gamepad: None,
+                player: Some(player),
             });
         }
     }
@@ -239,17 +348,31 @@ pub fn detect_combos(
 pub(crate) fn register_input_buffer_types(app: &mut App) {
     app.init_resource::<InputBuffer>()
         .init_resource::<ComboRegistry>()
+        .init_resource::<PlayerInputBuffers>()
         .add_message::<ComboDetected>();
 }
 
 /// Add input buffer systems to the app.
 pub(crate) fn add_input_buffer_systems(app: &mut App) {
-    app.add_systems(Update, (update_input_buffer, detect_combos).chain());
+    app.add_systems(
+        Update,
+        (
+            update_input_buffer,
+            detect_combos,
+            update_player_input_buffers,
+            detect_player_combos,
+        )
+            .chain(),
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::LazyLock;
+
+    /// Stand-in for an absent buffer; `check_combos` against it finds nothing.
+    static EMPTY: LazyLock<InputBuffer> = LazyLock::new(InputBuffer::default);
 
     #[test]
     fn test_buffered_input_creation() {
@@ -377,6 +500,7 @@ mod tests {
         let event = ComboDetected {
             combo: "hadouken".to_string(),
             gamepad: Some(gamepad),
+            player: None,
         };
 
         assert_eq!(event.combo, "hadouken");
@@ -540,7 +664,66 @@ mod tests {
         let event = ComboDetected {
             combo: "test".to_string(),
             gamepad: None,
+            player: None,
         };
         assert!(event.gamepad.is_none());
+        assert!(event.player.is_none());
+    }
+
+    #[test]
+    fn test_player_input_buffers_track_players_separately() {
+        let mut buffers = PlayerInputBuffers::new();
+
+        buffers
+            .entry(PlayerId::new(0))
+            .push(GameAction::Primary, true);
+        buffers
+            .entry(PlayerId::new(1))
+            .push(GameAction::Confirm, true);
+
+        assert_eq!(buffers.players().count(), 2);
+        assert_eq!(
+            buffers.get(PlayerId::new(0)).map(|b| b.inputs.len()),
+            Some(1)
+        );
+
+        // Player 0's buffer must not contain player 1's input.
+        let p0 = buffers.get(PlayerId::new(0)).unwrap_or(&EMPTY);
+        assert!(p0.inputs.iter().all(|i| i.action != GameAction::Confirm));
+
+        buffers.remove(PlayerId::new(0));
+        assert_eq!(buffers.players().count(), 1);
+    }
+
+    #[test]
+    fn test_player_combo_only_matches_owning_player() {
+        let mut registry = ComboRegistry::default();
+        registry.register(Combo::new(
+            "special",
+            vec![GameAction::Primary, GameAction::Secondary],
+        ));
+
+        let mut buffers = PlayerInputBuffers::new();
+
+        // `Combo::check` walks the buffer backwards, so the first element of
+        // the sequence is the most recent input.
+        let p0 = buffers.entry(PlayerId::new(0));
+        p0.current_time = 0.0;
+        p0.push(GameAction::Secondary, true);
+        p0.current_time = 0.1;
+        p0.push(GameAction::Primary, true);
+
+        let p1 = buffers.entry(PlayerId::new(1));
+        p1.current_time = 0.0;
+        p1.push(GameAction::Primary, true);
+
+        let p0 = buffers.get(PlayerId::new(0)).unwrap_or(&EMPTY);
+        let p1 = buffers.get(PlayerId::new(1)).unwrap_or(&EMPTY);
+
+        assert_eq!(registry.check_combos(p0), vec!["special".to_string()]);
+        assert!(
+            registry.check_combos(p1).is_empty(),
+            "player 1 only entered half the sequence"
+        );
     }
 }

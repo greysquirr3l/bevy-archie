@@ -8,14 +8,14 @@ bevy-archie follows a version-based release strategy aligned with Bevy versions:
 
 | bevy-archie | Bevy | Branch      | Status      |
 | ----------- | ---- | ----------- | ----------- |
-| 0.5.x       | 0.20 | `main`      | Current     |
-| 0.4.x       | 0.20 | `main`      | Maintenance |
+| 0.6.x       | 0.20 | `main`      | Current     |
+| 0.5.x       | 0.20 | `main`      | Maintenance |
 | 0.3.x       | 0.19 | `bevy-0.19` | Maintenance |
 | 0.2.x       | 0.18 | `bevy-0.18` | Maintenance |
 
 ## Branch Structure
 
-- **`main`** - Latest stable release (currently Bevy 0.20, crate `0.5.x`)
+- **`main`** - Latest stable release (currently Bevy 0.20, crate `0.6.x`)
 - **`bevy-0.19`** - Maintenance branch for Bevy 0.19.x (crate `0.3.x`)
 - **`bevy-0.18`** - Maintenance branch for Bevy 0.18.x (crate `0.2.x`)
 

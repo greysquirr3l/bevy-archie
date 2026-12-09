@@ -44,7 +44,7 @@ A comprehensive game controller support module for the Bevy engine, inspired by 
 
 | bevy | bevy_archie                                                                       |
 |------|-----------------------------------------------------------------------------------|
-| 0.20 | 0.5.x (`main`)                                                                    |
+| 0.20 | 0.6.x (`main`)                                                                    |
 | 0.19 | [0.3.x (`bevy-0.19`)](https://github.com/greysquirr3l/bevy-archie/tree/bevy-0.19) |
 | 0.18 | [0.2.x (`bevy-0.18`)](https://github.com/greysquirr3l/bevy-archie/tree/bevy-0.18) |
 | 0.17 | 0.1.x (final, on [crates.io](https://crates.io/crates/bevy_archie/versions))      |
