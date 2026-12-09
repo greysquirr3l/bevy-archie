@@ -17,8 +17,12 @@ env:
 permissions: {}
 
 # Cancel superseded PR runs but never cancel pushes to protected branches.
+# Push runs are grouped per-SHA: GitHub keeps only one *pending* run per group
+# and cancels the older one even with cancel-in-progress=false, which would
+# drop CI for tagged commits when several pushes land close together and
+# block the release verify-ci gate.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
