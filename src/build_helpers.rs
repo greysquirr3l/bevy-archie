@@ -430,8 +430,8 @@ mod tests {
     #[test]
     fn test_config_default() {
         let config = ControllerIconConfig::default();
-        assert!(!config.controller_types.is_empty());
-        assert!(!config.icon_sizes.is_empty());
+        assert_ne!(config.controller_types.len(), 0);
+        assert_ne!(config.icon_sizes.len(), 0);
         assert!(config.validate_icons);
     }
 

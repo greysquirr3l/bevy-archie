@@ -6,6 +6,8 @@
 use bevy::prelude::*;
 use std::collections::HashMap;
 
+use crate::actions::{ActionMap, ActionState, Actionlike, GameAction};
+
 /// Player identifier (0-indexed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Reflect)]
 pub struct PlayerId(pub u8);
@@ -213,11 +215,172 @@ pub fn handle_controller_disconnections(
     }
 }
 
+/// Per-player action state, keyed by [`PlayerId`].
+///
+/// A player with an assigned gamepad gets an [`ActionState`] built only from
+/// that gamepad, so two players pressing the same button no longer bleed into
+/// one another. A player without a gamepad falls back to keyboard and mouse.
+///
+/// The global [`ActionState`](crate::actions::ActionState) resource remains the
+/// union of every player's state, so single-player code keeps working.
+///
+/// ```rust,no_run
+/// # use bevy::prelude::*;
+/// # use bevy_archie::prelude::*;
+/// fn jump(p1: Res<PlayerActionState>) {
+///     if p1.pressed(PlayerId::new(0), GameAction::Confirm) {
+///         // only player 1 jumped
+///     }
+/// }
+/// ```
+#[derive(Resource, Debug, Clone, Default)]
+pub struct PlayerActionState<A: Actionlike = GameAction> {
+    /// Per-player action state.
+    states: HashMap<PlayerId, ActionState<A>>,
+}
+
+impl<A: Actionlike> PlayerActionState<A> {
+    /// Create an empty per-player map.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            states: HashMap::new(),
+        }
+    }
+
+    /// Get a player's action state, if that player has one.
+    #[must_use]
+    pub fn get(&self, player: PlayerId) -> Option<&ActionState<A>> {
+        self.states.get(&player)
+    }
+
+    /// Get a player's action state mutably, if that player has one.
+    pub fn get_mut(&mut self, player: PlayerId) -> Option<&mut ActionState<A>> {
+        self.states.get_mut(&player)
+    }
+
+    /// Get a player's action state, inserting an empty one if absent.
+    pub fn entry(&mut self, player: PlayerId) -> &mut ActionState<A> {
+        self.states.entry(player).or_default()
+    }
+
+    /// Every player that currently has action state.
+    pub fn players(&self) -> impl Iterator<Item = PlayerId> + '_ {
+        self.states.keys().copied()
+    }
+
+    /// Remove a player's action state.
+    pub fn remove(&mut self, player: PlayerId) -> Option<ActionState<A>> {
+        self.states.remove(&player)
+    }
+
+    /// Remove every player's action state.
+    pub fn clear(&mut self) -> &mut Self {
+        self.states.clear();
+        self
+    }
+
+    /// Whether a player has action state.
+    #[must_use]
+    pub fn contains(&self, player: PlayerId) -> bool {
+        self.states.contains_key(&player)
+    }
+
+    /// Check if an action is pressed for a player.
+    #[must_use]
+    pub fn pressed(&self, player: PlayerId, action: A) -> bool {
+        self.get(player).is_some_and(|state| state.pressed(action))
+    }
+
+    /// Check if an action was just pressed this frame for a player.
+    #[must_use]
+    pub fn just_pressed(&self, player: PlayerId, action: A) -> bool {
+        self.get(player)
+            .is_some_and(|state| state.just_pressed(action))
+    }
+
+    /// Check if an action was just released this frame for a player.
+    #[must_use]
+    pub fn just_released(&self, player: PlayerId, action: A) -> bool {
+        self.get(player)
+            .is_some_and(|state| state.just_released(action))
+    }
+
+    /// Get the analog value (0.0 - 1.0) of an action for a player.
+    #[must_use]
+    pub fn value(&self, player: PlayerId, action: A) -> f32 {
+        self.get(player).map_or(0.0, |state| state.value(action))
+    }
+
+    /// Get the signed value (-1.0 - 1.0) of an action for a player.
+    #[must_use]
+    pub fn signed_value(&self, player: PlayerId, action: A) -> f32 {
+        self.get(player)
+            .map_or(0.0, |state| state.signed_value(action))
+    }
+
+    /// Get the 2D composite value of an action for a player.
+    #[must_use]
+    pub fn dual_axis(&self, player: PlayerId, action: A) -> Vec2 {
+        self.get(player)
+            .map_or(Vec2::ZERO, |state| state.dual_axis(action))
+    }
+}
+
+/// Per-player action bindings, keyed by [`PlayerId`].
+///
+/// Falls back to the global [`ActionMap`](crate::actions::ActionMap) for any
+/// player without an override, so only the bindings a player actually rebinds
+/// need an entry here.
+#[derive(Resource, Debug, Clone, Default)]
+pub struct PlayerActionMap {
+    /// Per-player binding overrides.
+    maps: HashMap<PlayerId, ActionMap>,
+}
+
+impl PlayerActionMap {
+    /// Create an empty override set.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Get a player's binding overrides, if any.
+    #[must_use]
+    pub fn get(&self, player: PlayerId) -> Option<&ActionMap> {
+        self.maps.get(&player)
+    }
+
+    /// Get a player's binding overrides, inserting defaults if absent.
+    pub fn entry(&mut self, player: PlayerId) -> &mut ActionMap {
+        self.maps.entry(player).or_default()
+    }
+
+    /// Whether a player has binding overrides.
+    #[must_use]
+    pub fn contains(&self, player: PlayerId) -> bool {
+        self.maps.contains_key(&player)
+    }
+
+    /// Remove a player's binding overrides.
+    pub fn remove(&mut self, player: PlayerId) -> Option<ActionMap> {
+        self.maps.remove(&player)
+    }
+
+    /// Remove all overrides.
+    pub fn clear(&mut self) -> &mut Self {
+        self.maps.clear();
+        self
+    }
+}
+
 /// Plugin for registering multiplayer types.
 pub(crate) fn register_multiplayer_types(app: &mut App) {
     app.register_type::<PlayerId>()
         .register_type::<Player>()
         .init_resource::<ControllerOwnership>()
+        .init_resource::<PlayerActionState>()
+        .init_resource::<PlayerActionMap>()
         .add_message::<ControllerAssigned>()
         .add_message::<ControllerUnassigned>()
         .add_message::<AssignControllerRequest>();

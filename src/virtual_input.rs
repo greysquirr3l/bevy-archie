@@ -21,6 +21,10 @@
 //! ```
 
 use bevy::prelude::*;
+use std::collections::HashMap;
+
+use crate::actions::GameAction;
+use crate::multiplayer::PlayerId;
 
 /// A virtual axis that combines two button inputs into a single axis value.
 ///
@@ -388,12 +392,200 @@ impl From<MouseButton> for VirtualButton {
     }
 }
 
+/// Resource holding [`VirtualAxis`] composites keyed by action.
+///
+/// These are applied by [`update_action_state`](crate::actions::update_action_state)
+/// on top of the raw button/axis bindings, so an action can be driven by both a
+/// keyboard composite and a physical analog stick.
+///
+/// ```rust,no_run
+/// # use bevy::prelude::*;
+/// # use bevy_archie::prelude::*;
+/// fn setup(mut axes: ResMut<VirtualAxisBindings>) {
+///     axes.bind(GameAction::Left, VirtualAxis::ad());
+/// }
+/// ```
+#[derive(Resource, Debug, Clone, Default)]
+pub struct VirtualAxisBindings {
+    /// Action -> virtual axis composites.
+    pub axes: HashMap<GameAction, VirtualAxis>,
+}
+
+impl VirtualAxisBindings {
+    /// Create an empty binding set.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Bind a virtual axis to an action, replacing any existing binding.
+    pub fn bind(&mut self, action: GameAction, axis: VirtualAxis) -> &mut Self {
+        self.axes.insert(action, axis);
+        self
+    }
+
+    /// Remove the virtual axis bound to an action.
+    pub fn unbind(&mut self, action: GameAction) -> &mut Self {
+        self.axes.remove(&action);
+        self
+    }
+
+    /// Whether the action has a virtual axis bound.
+    #[must_use]
+    pub fn contains(&self, action: GameAction) -> bool {
+        self.axes.contains_key(&action)
+    }
+}
+
+/// Resource holding [`VirtualDPad`] composites keyed by action.
+///
+/// Applied by [`update_action_state`](crate::actions::update_action_state); the
+/// resulting 2D vector is available from
+/// [`ActionState::dual_axis`](crate::actions::ActionState::dual_axis).
+#[derive(Resource, Debug, Clone, Default)]
+pub struct VirtualDPadBindings {
+    /// Action -> virtual D-pad composites.
+    pub dpads: HashMap<GameAction, VirtualDPad>,
+}
+
+impl VirtualDPadBindings {
+    /// Create an empty binding set.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Bind a virtual D-pad to an action, replacing any existing binding.
+    pub fn bind(&mut self, action: GameAction, dpad: VirtualDPad) -> &mut Self {
+        self.dpads.insert(action, dpad);
+        self
+    }
+
+    /// Remove the virtual D-pad bound to an action.
+    pub fn unbind(&mut self, action: GameAction) -> &mut Self {
+        self.dpads.remove(&action);
+        self
+    }
+
+    /// Whether the action has a virtual D-pad bound.
+    #[must_use]
+    pub fn contains(&self, action: GameAction) -> bool {
+        self.dpads.contains_key(&action)
+    }
+}
+
+/// Per-player [`VirtualAxisBindings`], keyed by [`PlayerId`].
+///
+/// A player without an entry falls back to the global [`VirtualAxisBindings`].
+#[derive(Resource, Debug, Clone, Default)]
+pub struct PlayerVirtualAxisBindings {
+    /// Player -> action -> virtual axis composites.
+    axes: HashMap<PlayerId, HashMap<GameAction, VirtualAxis>>,
+}
+
+impl PlayerVirtualAxisBindings {
+    /// Create an empty binding set.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Bind a virtual axis to an action for one player.
+    pub fn bind(&mut self, player: PlayerId, action: GameAction, axis: VirtualAxis) -> &mut Self {
+        self.axes.entry(player).or_default().insert(action, axis);
+        self
+    }
+
+    /// The axes bound for a player, falling back to the global bindings.
+    #[must_use]
+    pub fn axes_for<'a>(
+        &'a self,
+        player: PlayerId,
+        global: &'a VirtualAxisBindings,
+    ) -> &'a HashMap<GameAction, VirtualAxis> {
+        self.axes.get(&player).unwrap_or(&global.axes)
+    }
+
+    /// Whether this player has their own overrides.
+    #[must_use]
+    pub fn contains(&self, player: PlayerId) -> bool {
+        self.axes.contains_key(&player)
+    }
+
+    /// Remove every override for a player.
+    pub fn remove(&mut self, player: PlayerId) -> &mut Self {
+        self.axes.remove(&player);
+        self
+    }
+
+    /// Remove all overrides.
+    pub fn clear(&mut self) -> &mut Self {
+        self.axes.clear();
+        self
+    }
+}
+
+/// Per-player [`VirtualDPadBindings`], keyed by [`PlayerId`].
+///
+/// A player without an entry falls back to the global [`VirtualDPadBindings`].
+#[derive(Resource, Debug, Clone, Default)]
+pub struct PlayerVirtualDPadBindings {
+    /// Player -> action -> virtual D-pad composites.
+    dpads: HashMap<PlayerId, HashMap<GameAction, VirtualDPad>>,
+}
+
+impl PlayerVirtualDPadBindings {
+    /// Create an empty binding set.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Bind a virtual D-pad to an action for one player.
+    pub fn bind(&mut self, player: PlayerId, action: GameAction, dpad: VirtualDPad) -> &mut Self {
+        self.dpads.entry(player).or_default().insert(action, dpad);
+        self
+    }
+
+    /// The D-pads bound for a player, falling back to the global bindings.
+    #[must_use]
+    pub fn dpads_for<'a>(
+        &'a self,
+        player: PlayerId,
+        global: &'a VirtualDPadBindings,
+    ) -> &'a HashMap<GameAction, VirtualDPad> {
+        self.dpads.get(&player).unwrap_or(&global.dpads)
+    }
+
+    /// Whether this player has their own overrides.
+    #[must_use]
+    pub fn contains(&self, player: PlayerId) -> bool {
+        self.dpads.contains_key(&player)
+    }
+
+    /// Remove every override for a player.
+    pub fn remove(&mut self, player: PlayerId) -> &mut Self {
+        self.dpads.remove(&player);
+        self
+    }
+
+    /// Remove all overrides.
+    pub fn clear(&mut self) -> &mut Self {
+        self.dpads.clear();
+        self
+    }
+}
+
 /// Register virtual input types with the app.
 pub(crate) fn register_virtual_input_types(app: &mut App) {
     app.register_type::<VirtualAxis>()
         .register_type::<VirtualDPad>()
         .register_type::<VirtualDPad3D>()
-        .register_type::<VirtualButton>();
+        .register_type::<VirtualButton>()
+        .init_resource::<VirtualAxisBindings>()
+        .init_resource::<VirtualDPadBindings>()
+        .init_resource::<PlayerVirtualAxisBindings>()
+        .init_resource::<PlayerVirtualDPadBindings>();
 }
 
 #[cfg(test)]
@@ -454,5 +646,86 @@ mod tests {
 
         let mouse: VirtualButton = MouseButton::Left.into();
         assert!(matches!(mouse, VirtualButton::Mouse(MouseButton::Left)));
+    }
+
+    #[test]
+    fn test_virtual_axis_bindings_bind_and_unbind() {
+        let mut bindings = VirtualAxisBindings::new();
+
+        assert!(!bindings.contains(GameAction::Left));
+
+        bindings.bind(GameAction::Left, VirtualAxis::ad());
+        assert!(bindings.contains(GameAction::Left));
+
+        bindings.unbind(GameAction::Left);
+        assert!(!bindings.contains(GameAction::Left));
+    }
+
+    #[test]
+    fn test_virtual_dpad_bindings_bind_replaces_previous() {
+        let mut bindings = VirtualDPadBindings::new();
+
+        bindings.bind(GameAction::Up, VirtualDPad::wasd());
+        bindings.bind(GameAction::Up, VirtualDPad::arrow_keys());
+
+        assert_eq!(bindings.dpads.len(), 1);
+        assert!(matches!(
+            bindings.dpads[&GameAction::Up].up,
+            VirtualButton::Key(KeyCode::ArrowUp)
+        ));
+    }
+
+    #[test]
+    fn test_player_virtual_axis_bindings_fall_back_to_global() {
+        let mut global = VirtualAxisBindings::new();
+        global.bind(
+            GameAction::Left,
+            VirtualAxis::from_keys(KeyCode::KeyA, KeyCode::KeyD),
+        );
+
+        let mut per_player = PlayerVirtualAxisBindings::new();
+        per_player.bind(
+            PlayerId::new(1),
+            GameAction::Right,
+            VirtualAxis::from_keys(KeyCode::ArrowLeft, KeyCode::ArrowRight),
+        );
+
+        assert!(per_player.contains(PlayerId::new(1)));
+        assert!(!per_player.contains(PlayerId::new(0)));
+
+        // Player 1 has their own axis; player 0 inherits the global one.
+        let p1 = per_player.axes_for(PlayerId::new(1), &global);
+        assert_eq!(p1.len(), 1);
+        assert!(p1.contains_key(&GameAction::Right));
+
+        let p0 = per_player.axes_for(PlayerId::new(0), &global);
+        assert_eq!(p0.len(), 1);
+        assert!(p0.contains_key(&GameAction::Left));
+    }
+
+    #[test]
+    fn test_player_virtual_dpad_bindings_fall_back_to_global() {
+        let mut global = VirtualDPadBindings::new();
+        global.bind(GameAction::Up, VirtualDPad::wasd());
+
+        let mut per_player = PlayerVirtualDPadBindings::new();
+        per_player.bind(
+            PlayerId::new(2),
+            GameAction::Down,
+            VirtualDPad::arrow_keys(),
+        );
+
+        assert!(per_player.contains(PlayerId::new(2)));
+
+        let p2 = per_player.dpads_for(PlayerId::new(2), &global);
+        assert_eq!(p2.len(), 1);
+        assert!(matches!(
+            p2[&GameAction::Down].up,
+            VirtualButton::Key(KeyCode::ArrowUp)
+        ));
+
+        let p0 = per_player.dpads_for(PlayerId::new(0), &global);
+        assert_eq!(p0.len(), 1);
+        assert!(p0.contains_key(&GameAction::Up));
     }
 }

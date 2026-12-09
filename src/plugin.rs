@@ -95,6 +95,8 @@ impl Plugin for ControllerPlugin {
         crate::action_modifiers::register_action_modifier_types(app);
         crate::profiles::register_profile_types(app);
         crate::debug::register_debug_types(app);
+        crate::chords::register_chord_types(app);
+        crate::virtual_input::register_virtual_input_types(app);
 
         // Set up icon path if provided
         if let Some(path) = &self.icon_base_path {
@@ -123,6 +125,11 @@ impl Plugin for ControllerPlugin {
         crate::action_modifiers::add_action_modifier_systems(app);
         crate::profiles::add_profile_systems(app);
         crate::debug::add_debug_systems(app);
+
+        // Add newly wired module systems
+        crate::chords::add_chord_systems(app);
+        app.add_plugins(crate::conditions::ConditionsPlugin);
+        app.add_plugins(crate::touch_joystick::TouchJoystickPlugin);
 
         // Add feature-gated systems
         #[cfg(feature = "remapping")]

@@ -22,8 +22,12 @@
 //! // Verify behavior...
 //! ```
 
+use bevy::input::InputSystems;
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use std::collections::HashSet;
+
+use crate::plugin::ControllerSystemSet;
 
 /// A resource for mocking input state in tests.
 ///
@@ -273,20 +277,42 @@ fn axis_to_index(axis: GamepadAxis) -> usize {
 ///
 /// This plugin initializes the [`MockInput`] resource and adds
 /// systems to synchronize it with Bevy's input resources.
+///
+/// The sync system runs in [`PreUpdate`] after Bevy's [`InputSystems`], because
+/// Bevy clears and rebuilds `ButtonInput` resources and `Gamepad` components
+/// every frame from raw device events. Running after it lets mocked presses
+/// survive into the same frame's game logic.
+///
+/// A `Gamepad` component is spawned on a dedicated entity, since Bevy 0.20
+/// stores gamepad state on a component rather than a resource.
 pub struct MockInputPlugin;
 
 impl Plugin for MockInputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MockInput>()
-            .add_systems(PreUpdate, sync_mock_input_to_bevy);
+            .add_systems(Startup, spawn_mock_gamepad)
+            .add_systems(
+                PreUpdate,
+                sync_mock_input_to_bevy
+                    .after(InputSystems)
+                    .before(ControllerSystemSet::Actions),
+            );
     }
 }
 
-/// Sync mock input state to Bevy's input resources.
+/// Spawn the entity that carries the mocked [`Gamepad`] component.
+fn spawn_mock_gamepad(mut commands: Commands) {
+    commands.spawn((Name::new("MockGamepad"), Gamepad::default()));
+}
+
+/// Sync mock input state to Bevy's input resources and the mocked [`Gamepad`].
 fn sync_mock_input_to_bevy(
     mock: Res<MockInput>,
     mut keyboard: ResMut<ButtonInput<KeyCode>>,
     mut mouse_buttons: ResMut<ButtonInput<MouseButton>>,
+    mut mouse_motion: ResMut<AccumulatedMouseMotion>,
+    mut mouse_scroll: ResMut<AccumulatedMouseScroll>,
+    mut gamepads: Query<&mut Gamepad>,
 ) {
     // Sync keyboard
     for key in &mock.just_pressed_keys {
@@ -302,6 +328,25 @@ fn sync_mock_input_to_bevy(
     }
     for button in &mock.just_released_mouse_buttons {
         mouse_buttons.release(*button);
+    }
+
+    // Sync mouse motion and scroll
+    mouse_motion.delta += mock.mouse_delta;
+    mouse_scroll.delta += mock.scroll_delta;
+
+    // Sync gamepad buttons and axes
+    for mut gamepad in &mut gamepads {
+        for button in &mock.just_pressed_gamepad_buttons {
+            gamepad.digital_mut().press(*button);
+        }
+        for button in &mock.just_released_gamepad_buttons {
+            gamepad.digital_mut().release(*button);
+        }
+
+        for axis in GamepadAxis::all() {
+            let value = mock.get_axis(axis);
+            gamepad.analog_mut().set(axis, value);
+        }
     }
 }
 
