@@ -411,7 +411,7 @@ impl ControllerConfig {
     /// Returns an error if serialization fails or the file cannot be written.
     #[deprecated(
         since = "0.5.0",
-        note = "`ControllerConfig` is now a Bevy `SettingsGroup`. Add `SettingsPlugin::new(\"your.app.id\")` to your app and queue `SaveSettingsDeferred`/`SaveSettingsSync` instead. This method will be removed in 0.6.0."
+        note = "`ControllerConfig` is now a Bevy `SettingsGroup`. Add `SettingsPlugin::new(\"your.app.id\")` to your app and queue `SaveSettingsDeferred`/`SaveSettingsSync` instead. This method will be removed in a future release."
     )]
     pub fn save_to_file(&self, path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
         let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
@@ -425,7 +425,7 @@ impl ControllerConfig {
     /// Returns an error if the file cannot be read or contains invalid JSON.
     #[deprecated(
         since = "0.5.0",
-        note = "`ControllerConfig` is now a Bevy `SettingsGroup`. Add `SettingsPlugin::new(\"your.app.id\")` to your app and the persisted values are loaded automatically. This method will be removed in 0.6.0."
+        note = "`ControllerConfig` is now a Bevy `SettingsGroup`. Add `SettingsPlugin::new(\"your.app.id\")` to your app and the persisted values are loaded automatically. This method will be removed in a future release."
     )]
     pub fn load_from_file(path: impl AsRef<std::path::Path>) -> std::io::Result<Self> {
         let json = std::fs::read_to_string(path)?;
@@ -437,7 +437,7 @@ impl ControllerConfig {
     #[must_use]
     #[deprecated(
         since = "0.5.0",
-        note = "Bevy's `SettingsPlugin` owns the settings path now. Use `SettingsPlugin::new(\"your.app.id\")` and the app id to control it. This method will be removed in 0.6.0."
+        note = "Bevy's `SettingsPlugin` owns the settings path now. Use `SettingsPlugin::new(\"your.app.id\")` and the app id to control it. This method will be removed in a future release."
     )]
     pub fn default_config_path() -> std::path::PathBuf {
         if let Some(config_dir) = dirs::config_dir() {
@@ -451,7 +451,7 @@ impl ControllerConfig {
     #[must_use]
     #[deprecated(
         since = "0.5.0",
-        note = "`ControllerConfig` is now a Bevy `SettingsGroup`. Add `SettingsPlugin::new(\"your.app.id\")` to your app and the persisted values are loaded automatically. This method will be removed in 0.6.0."
+        note = "`ControllerConfig` is now a Bevy `SettingsGroup`. Add `SettingsPlugin::new(\"your.app.id\")` to your app and the persisted values are loaded automatically. This method will be removed in a future release."
     )]
     #[allow(deprecated)]
     pub fn load_or_default() -> Self {
@@ -466,7 +466,7 @@ impl ControllerConfig {
     /// Returns an error if directories cannot be created or the file cannot be written.
     #[deprecated(
         since = "0.5.0",
-        note = "`ControllerConfig` is now a Bevy `SettingsGroup`. Queue `SaveSettingsDeferred` or `SaveSettingsSync` instead. This method will be removed in 0.6.0."
+        note = "`ControllerConfig` is now a Bevy `SettingsGroup`. Queue `SaveSettingsDeferred` or `SaveSettingsSync` instead. This method will be removed in a future release."
     )]
     #[allow(deprecated)]
     pub fn save_default(&self) -> std::io::Result<()> {

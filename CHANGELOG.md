@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
+Fixes input timing, shared keyboards, and gamepad reconnection, and lets custom action types have
+their own bindings. See the
+[0.6 → 0.7 migration guide](docs/dev/0.6_TO_0.7_MIGRATION.md).
+
+### Breaking Changes
+
+- **`ControllerLayout` has two new variants**, `Arcade` and `Genesis`, so exhaustive matches need
+  new arms. `ControllerModel::default_layout` returns `Arcade` for the HORI Fighting Commander
+  (was `PlayStation`) and `Genesis` for the 8BitDo M30 (was `Nintendo`), and
+  `ControllerLayout::from_name` recognises both (#66)
+- **`ControllerConfig` has a new public field**, `axis_release_margin`, so struct literals need it
+  or `..Default::default()`. Files saved without it still load (#74)
+- **Some public systems need more resources** when registered without `ControllerPlugin`:
+  `ControllerConfig`, `PlayerDeviceSettings`, and `DisconnectedControllers`. The migration guide
+  lists them
+
 ### Added
 
 - **`ActionMap<A>` and `PlayerActionMap<A>` are generic over the action type**, defaulting to
@@ -25,12 +43,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking:** `ControllerLayout` has two new variants, so exhaustive matches need new arms.
-  `ControllerModel::default_layout` returns `Arcade` for the HORI Fighting Commander (was
-  `PlayStation`) and `Genesis` for the 8BitDo M30 (was `Nintendo`), and
-  `ControllerLayout::from_name` recognises both (#66)
-- **Breaking:** `ControllerConfig` has a new public field, so struct literals need it or
-  `..Default::default()`. Files saved without it still load
 - Players with a `PlayerActionMap` override are read from the keyboard even when no gamepad is
   assigned, so two players can share one keyboard. The global `ActionState` then combines the
   players' input with the global bindings (#71)
@@ -52,6 +64,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An idle virtual axis or D-pad no longer releases an action that a raw binding is holding
 - A player whose gamepad is unplugged while others are connected no longer keeps their last
   pressed actions
+
+### Security
+
+- **`serde_json` 1.0.157 or later is now required**, which fixes RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650, and RUSTSEC-2026-0659. The `networking` module uses it to parse JSON from
+  other players
+- Updated `github/codeql-action` to 4.39.7, which fixes a token exposure in this repository's CI
+  (GHSA-r4rr-x8p7-qv2x). The published crate was not affected (#68)
 
 ## [0.6.0] - 2026-12-09
 
@@ -561,13 +581,13 @@ This project follows [Semantic Versioning](https://semver.org/):
 
 ### Compatibility
 
-- **Bevy 0.20.x**: Current version (0.6.x)
+- **Bevy 0.20.x**: Current version (0.7.x)
 - Older Bevy versions are maintained on the `bevy-0.19` and `bevy-0.18` branches
 
 ### Deprecated Features
 
 - `ControllerConfig::load_or_default`, `load_from_file`, `save_default`, `save_to_file`, and
-  `default_config_path` — use Bevy's `SettingsPlugin` instead. Still present in `0.6.0`; the
+  `default_config_path` — use Bevy's `SettingsPlugin` instead. Still present in `0.7.0`; the
   removal has not shipped yet.
 
 ### Removed Features
@@ -601,6 +621,7 @@ When contributing, please:
 
 ---
 
+[0.7.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.6.0..v0.7.0
 [0.6.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.5.0..v0.6.0
 [0.5.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.4.1..v0.5.0
 [0.4.1]: https://github.com/greysquirr3l/bevy-archie/compare/v0.4.0..v0.4.1

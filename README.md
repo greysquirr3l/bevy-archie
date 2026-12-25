@@ -44,7 +44,7 @@ A comprehensive game controller support module for the Bevy engine, inspired by 
 
 | bevy | bevy_archie                                                                       |
 |------|-----------------------------------------------------------------------------------|
-| 0.20 | 0.6.x (`main`)                                                                    |
+| 0.20 | 0.7.x (`main`)                                                                    |
 | 0.19 | [0.3.x (`bevy-0.19`)](https://github.com/greysquirr3l/bevy-archie/tree/bevy-0.19) |
 | 0.18 | [0.2.x (`bevy-0.18`)](https://github.com/greysquirr3l/bevy-archie/tree/bevy-0.18) |
 | 0.17 | 0.1.x (final, on [crates.io](https://crates.io/crates/bevy_archie/versions))      |
@@ -129,9 +129,9 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-bevy_archie = "0.6"
+bevy_archie = "0.7"
 # Or with specific features:
-bevy_archie = { version = "0.6", features = ["full"] }
+bevy_archie = { version = "0.7", features = ["full"] }
 # Or from a local checkout:
 # bevy_archie = { path = "path/to/bevy-archie" }
 ```
@@ -499,7 +499,7 @@ Settings are written as TOML to a platform-specific preferences directory:
 
 > **Deprecated:** the crate's own JSON helpers — `ControllerConfig::load_or_default`,
 > `load_from_file`, `save_default`, `save_to_file`, and `default_config_path` — are deprecated
-> and will be removed in 0.6.0. See the
+> and will be removed in a future release. See the
 > [migration recipe](docs/dev/0.4_TO_0.5_MIGRATION.md#controller-config-persistence--bevy-settingsplugin).
 
 ## Examples

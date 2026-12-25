@@ -1,6 +1,6 @@
 [package]
 name = "bevy_archie"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.97.1"
 description = "A comprehensive game controller support module for Bevy"
@@ -45,7 +45,8 @@ bevy = { version = "0.20", default-features = false, features = [
 ] }
 log = "0.4"
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+# 1.0.157 fixes RUSTSEC-2026-0649, -0650 and -0659; `networking` parses untrusted JSON.
+serde_json = "1.0.157"
 dirs = "7.0"
 # Grapheme-cluster aware text editing for the virtual keyboard
 unicode-segmentation = "1.13"
