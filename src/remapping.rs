@@ -117,10 +117,12 @@ pub enum RemapEvent {
 }
 
 /// Saved controller bindings for persistence.
+///
+/// Holds gamepad button bindings only. Stick, keyboard and mouse bindings are not saved.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, Resource)]
 pub struct SavedBindings {
     /// Custom gamepad button bindings.
-    #[serde(skip)]
+    #[serde(default)]
     pub gamepad: std::collections::HashMap<GameAction, Vec<GamepadButton>>,
 }
 
@@ -128,7 +130,7 @@ impl SavedBindings {
     /// Apply saved bindings to an action map.
     pub fn apply_to(&self, action_map: &mut ActionMap) {
         for (action, buttons) in &self.gamepad {
-            action_map.clear_gamepad_bindings(*action);
+            action_map.gamepad_bindings.remove(action);
             for button in buttons {
                 action_map.bind_gamepad(*action, *button);
             }
@@ -162,9 +164,8 @@ pub fn handle_start_remap(
 
 /// System to handle input during remapping.
 ///
-/// # Panics
-///
-/// Panics if the remapping context has no action set when active.
+/// A button already bound to another action is reported as [`RemapEvent::Conflict`] and
+/// not applied; remapping keeps waiting for another button.
 pub fn handle_remap_input(
     mut context: ResMut<RemappingContext>,
     mut action_map: ResMut<ActionMap>,
@@ -174,11 +175,9 @@ pub fn handle_remap_input(
     gamepads: Query<&Gamepad>,
     keyboard: Res<ButtonInput<KeyCode>>,
 ) {
-    if !context.is_active() {
+    let Some(action) = context.action else {
         return;
-    }
-
-    let action = context.action.unwrap();
+    };
 
     // Check for cancel (Escape key or B button)
     if keyboard.just_pressed(KeyCode::Escape) {
@@ -237,8 +236,8 @@ pub fn handle_remap_input(
                         button,
                     });
                 } else {
-                    // Apply the new binding
-                    action_map.clear_gamepad_bindings(action);
+                    // Replace the buttons only, so stick bindings keep working
+                    action_map.gamepad_bindings.remove(&action);
                     action_map.bind_gamepad(action, button);
 
                     remap_events.write(RemapEvent::Success { action, button });
@@ -273,9 +272,10 @@ pub(crate) fn add_remapping_systems(app: &mut App) {
         .add_message::<RemapEvent>()
         .add_systems(
             Update,
-            (handle_start_remap, handle_remap_input)
-                .chain()
-                .run_if(in_state(RemappingState::WaitingForInput)),
-        )
-        .add_systems(Update, handle_start_remap);
+            (
+                handle_start_remap,
+                handle_remap_input.run_if(in_state(RemappingState::WaitingForInput)),
+            )
+                .chain(),
+        );
 }

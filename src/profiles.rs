@@ -7,7 +7,8 @@ use bevy::prelude::*;
 use std::collections::HashMap;
 
 use crate::actions::ActionMap;
-use crate::config::ControllerLayout;
+use crate::config::{ControllerConfig, ControllerLayout};
+use crate::detection::InputDeviceState;
 
 /// Controller connection type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Reflect)]
@@ -385,6 +386,49 @@ pub fn auto_load_profiles(
     }
 }
 
+/// Keep [`ControllerConfig::current_layout`] matching the gamepad in use: the active one,
+/// or the primary one while the player is on mouse and keyboard.
+///
+/// A loaded profile's layout comes first. Otherwise the layout comes from the detected
+/// model, then from the gamepad's name. It is written only when the result changes, so a
+/// layout set by the app is kept until the player changes gamepad.
+fn update_current_layout(
+    mut config: ResMut<ControllerConfig>,
+    devices: Res<InputDeviceState>,
+    registry: Res<ProfileRegistry>,
+    gamepads: Query<(&DetectedController, Option<&Name>)>,
+    mut last: Local<Option<(Entity, ControllerLayout)>>,
+) {
+    let Some(entity) = devices.active_gamepad().or(devices.primary_gamepad) else {
+        return;
+    };
+    let Ok((detected, name)) = gamepads.get(entity) else {
+        return;
+    };
+
+    let from_profile = registry
+        .auto_load
+        .then(|| registry.get(detected.model))
+        .flatten()
+        .and_then(|profile| profile.layout);
+    let layout = match from_profile {
+        Some(layout) => layout,
+        None if !config.auto_detect_layout => {
+            *last = None;
+            return;
+        }
+        None => name
+            .filter(|_| detected.model == ControllerModel::Generic)
+            .map(|name| ControllerLayout::from_name(name))
+            .filter(|layout| *layout != ControllerLayout::Generic)
+            .unwrap_or_else(|| detected.model.default_layout()),
+    };
+
+    if last.replace((entity, layout)) != Some((entity, layout)) && config.current_layout != layout {
+        config.current_layout = layout;
+    }
+}
+
 /// Plugin for registering profile types.
 pub(crate) fn register_profile_types(app: &mut App) {
     app.register_type::<ControllerModel>()
@@ -397,7 +441,12 @@ pub(crate) fn register_profile_types(app: &mut App) {
 pub(crate) fn add_profile_systems(app: &mut App) {
     app.add_systems(
         Update,
-        (detect_controller_models, auto_load_profiles).chain(),
+        (
+            detect_controller_models,
+            auto_load_profiles,
+            update_current_layout,
+        )
+            .chain(),
     );
 }
 

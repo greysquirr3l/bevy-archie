@@ -42,6 +42,8 @@ bevy = { version = "0.20", default-features = false, features = [
     # `ControllerConfig` is a `SettingsGroup`, so it can be persisted to disk with
     # Bevy's `SettingsPlugin`. See `ControllerPlugin::with_settings`.
     "bevy_settings",
+    # Lets `SavedBindings` save `GamepadButton`s.
+    "serialize",
 ] }
 log = "0.4"
 serde = { version = "1.0", features = ["derive"] }

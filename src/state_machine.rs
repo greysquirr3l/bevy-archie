@@ -412,7 +412,8 @@ where
 ///
 /// For every action this system looks up a transition out of the current [`State<S>`]
 /// whose [`TriggerType`] matches the action's current edge state. A matching
-/// transition writes [`NextState<S>`] and emits a [`StateTransitionEvent<S>`].
+/// transition writes [`NextState<S>`] and emits a [`StateTransitionEvent<S>`]. If several
+/// actions match in one frame, only the last in [`Actionlike::all`] order takes effect.
 pub fn process_state_machine<S, A>(
     machine: Res<InputStateMachine<S, A>>,
     state: Res<State<S>>,
@@ -424,6 +425,7 @@ pub fn process_state_machine<S, A>(
     A: Actionlike,
 {
     let current = state.get();
+    let mut transition = None;
 
     for action in A::all() {
         let trigger = if actions.just_pressed(action) {
@@ -444,7 +446,10 @@ pub fn process_state_machine<S, A>(
             continue;
         }
 
-        let target = target.clone();
+        transition = Some((target.clone(), trigger));
+    }
+
+    if let Some((target, trigger)) = transition {
         next_state.set(target.clone());
         transitions.write(StateTransitionEvent {
             entity: None,

@@ -3,6 +3,7 @@
 //! This module provides hold, double-tap, long-press, and other
 //! input modifiers for the action system.
 
+use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 
 use crate::actions::{ActionState, GameAction};
@@ -143,6 +144,7 @@ pub fn detect_action_modifiers(
     action_state: Res<ActionState>,
     time: Res<Time>,
     mut modifier_events: MessageWriter<ModifiedActionEvent>,
+    mut long_pressed: Local<HashSet<GameAction>>,
 ) {
     let current_time = time.elapsed_secs_f64();
 
@@ -163,17 +165,21 @@ pub fn detect_action_modifiers(
 
         // Handle released actions
         if action_state.just_released(action) {
-            let modifiers = modifier_state.record_release(action, current_time);
-            for modifier in modifiers {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "duration fits in f32 for practical input timing"
-                )]
-                let duration = modifier_state
-                    .held_actions
-                    .iter()
-                    .find(|(a, _)| *a == action)
-                    .map_or(0.0, |(_, t)| (current_time - t) as f32);
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "duration fits in f32 for practical input timing"
+            )]
+            let duration = modifier_state
+                .held_actions
+                .iter()
+                .find(|(a, _)| *a == action)
+                .map_or(0.0, |(_, t)| (current_time - t) as f32);
+            let already_long_pressed = long_pressed.remove(&action);
+
+            for modifier in modifier_state.record_release(action, current_time) {
+                if modifier == ActionModifier::LongPress && already_long_pressed {
+                    continue;
+                }
 
                 modifier_events.write(ModifiedActionEvent {
                     action,
@@ -192,8 +198,11 @@ pub fn detect_action_modifiers(
         }
     }
 
-    // Check for long presses on currently held actions
+    // Report each long press once, as soon as it is held for long enough
     for action in modifier_state.check_long_press(current_time) {
+        if !long_pressed.insert(action) {
+            continue;
+        }
         modifier_events.write(ModifiedActionEvent {
             action,
             modifier: ActionModifier::LongPress,

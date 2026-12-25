@@ -148,7 +148,6 @@ fn inject_touchpad_steam(
         if let Some(pos) = motion.touch_position {
             for mut touchpad in &mut touchpad_query {
                 touchpad.set_finger(0, pos.x, pos.y, motion.is_touching);
-                touchpad.update_frame();
             }
         }
     }
@@ -294,9 +293,6 @@ accel.set_raw(x, y, z);
 // Set finger position (normalized 0.0-1.0)
 touchpad.set_finger(finger_index, x, y, is_touching);
 
-// IMPORTANT: Call update_frame() after all fingers updated
-touchpad.update_frame();
-
 // Framework automatically:
 // - Calculates deltas
 // - Tracks velocity
@@ -352,7 +348,7 @@ The gesture detection will work with simulated data, allowing you to test applic
 
 ### "Gestures not detected"
 
-- Call `touchpad.update_frame()` after updating fingers
+- Do not call `touchpad.update_frame()` yourself; the gesture system does, and calling it first hides pinches
 - Check that `active` flag is set correctly
 - Verify normalized coordinates (0.0-1.0 range)
 

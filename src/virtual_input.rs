@@ -359,6 +359,8 @@ pub enum VirtualButton {
 
 impl VirtualButton {
     /// Check if this virtual button is currently pressed.
+    ///
+    /// Always `false` for a mouse button; use [`Self::is_pressed_with_mouse`] for those.
     #[must_use]
     pub fn is_pressed(&self, keyboard: &ButtonInput<KeyCode>, gamepads: &Query<&Gamepad>) -> bool {
         match self {
@@ -369,11 +371,16 @@ impl VirtualButton {
     }
 
     /// Check if this virtual button is pressed, reading gamepad buttons from one pad only.
-    pub(crate) fn is_pressed_on(&self, keyboard: &ButtonInput<KeyCode>, gamepad: &Gamepad) -> bool {
+    pub(crate) fn is_pressed_on(
+        &self,
+        keyboard: &ButtonInput<KeyCode>,
+        mouse: &ButtonInput<MouseButton>,
+        gamepad: &Gamepad,
+    ) -> bool {
         match self {
             Self::Key(key) => keyboard.pressed(*key),
             Self::Gamepad(button) => gamepad.pressed(*button),
-            Self::Mouse(_) => false, // Mouse handled separately
+            Self::Mouse(button) => mouse.pressed(*button),
         }
     }
 

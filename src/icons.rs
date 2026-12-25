@@ -346,7 +346,8 @@ pub fn update_icon_displays(
     mut icons: ResMut<ControllerIconAssets>,
     config: Res<crate::config::ControllerConfig>,
     asset_server: Option<Res<AssetServer>>,
-    mut query: Query<(&ControllerIconDisplay, &mut ImageNode), Changed<ControllerIconDisplay>>,
+    mut query: Query<(Ref<ControllerIconDisplay>, &mut ImageNode)>,
+    mut last_layout: Local<Option<crate::config::ControllerLayout>>,
 ) {
     // Skip if asset server is not available (e.g., in tests without asset plugin)
     let Some(asset_server) = asset_server else {
@@ -354,9 +355,10 @@ pub fn update_icon_displays(
     };
 
     let layout = config.layout();
+    let layout_changed = last_layout.replace(layout) != Some(layout);
 
     for (display, mut image) in &mut query {
-        if display.auto_update {
+        if display.auto_update && (layout_changed || display.is_changed()) {
             let handle = icons.get_icon(display.icon, layout, display.size, &asset_server);
             image.image = handle;
         }

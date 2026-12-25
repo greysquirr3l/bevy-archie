@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Fixes from an audit of 0.7.0, and corrects README claims that did not match the code.
+
+### Changed
+
+- **Combos are now entered in the order they are written.** They only matched in reverse before. If
+  you reversed your sequences to make them work, turn them back around
+- Touchpad swipes are reported once per touch, long presses once per press, and combos once per
+  completed sequence
+- `ControllerConfig::current_layout` now follows the gamepad in use. Set `forced_layout` to keep one
+  layout, or `auto_detect_layout = false` to manage it yourself
+- `TouchJoystick::angle` and its directions now treat dragging up as up, as documented. `axis` still
+  uses screen coordinates, where positive Y is down
+- Constant rumbles are sent to Bevy once instead of every frame. Starting or changing one also stops
+  rumbles the app sent to that gamepad directly
+
+### Fixed
+
+- **Rumble**: strength no longer adds up across frames (#77), `vibration_enabled` and
+  `vibration_intensity` are respected, and `Explosion` fades over its full duration
+- **Combos**: the time window is enforced
+- **Virtual keyboard**: one press types one character, and focus stays on the available keys
+- **Remapping**: changing a button keeps the action's stick bindings
+- **`SavedBindings`** now saves gamepad buttons; it always serialized to nothing
+- **Layout detection**: the layout is detected, profile layouts are applied, and auto-updating icons
+  change with it
+- **Device detection**: pushing a stick switches to the gamepad, and mouse movement below
+  `mouse_movement_threshold` is ignored
+- **Virtual cursor**: an idle second gamepad no longer freezes it, and a click within one frame
+  counts
+- **Action modifiers**: release events report how long the action was held
+- **Touchpad**: touching down is not a swipe, swipes at normal speed are detected, and `Tap` and
+  `TwoFingerTap` are reported
+- **Virtual axes and D-pads** respond to mouse buttons
+- `apply_deadzone_2d` returns zero, not NaN, for a centred stick with no deadzone
+- `StateMachinePlugin` sends one event per frame, for the transition that takes effect
+
 ## [0.7.0] - 2026-12-24
 
 Fixes input timing, shared keyboards, and gamepad reconnection, and lets custom action types have

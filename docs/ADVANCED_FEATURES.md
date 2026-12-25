@@ -10,14 +10,14 @@ This guide collects advanced controller workflows that were previously embedded 
 - Action modifiers (tap, hold, double-tap, long-press)
 - Touchpad gestures (tap, swipe, pinch)
 - Motion controls (gyro + accelerometer)
-- Input debugging/recording/playback
+- Input debug logging, and containers for recording and playback
 - Virtual input composites (`VirtualAxis`, `VirtualDPad`, `VirtualButton`)
 - Button chords and clash strategy
 - Conditional bindings by game state
 - Input-driven state machine transitions
 - Input mocking for tests
 - Mobile touch joystick
-- Network input synchronization (`ActionDiff` / rollback-friendly diffing)
+- Network input synchronization (`ActionDiff`; transport and rollback are up to your app)
 
 ## Recommended Example Entry Points
 

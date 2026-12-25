@@ -222,7 +222,7 @@ pub struct ControllerConfig {
     /// Maximum configurable sensitivity.
     pub max_sensitivity: f32,
 
-    /// Whether to automatically detect controller layout from name.
+    /// Whether to set `current_layout` from the gamepad in use.
     pub auto_detect_layout: bool,
 
     /// Force a specific controller layout (overrides auto-detection).
@@ -367,7 +367,8 @@ impl ControllerConfig {
         let deadzone = self.effective_deadzone();
         let magnitude = (x * x + y * y).sqrt();
 
-        if magnitude < deadzone {
+        // `<=` so a centred stick is zero, not NaN, when the deadzone is zero
+        if magnitude <= deadzone {
             Vec2::ZERO
         } else {
             // Remap with circular deadzone

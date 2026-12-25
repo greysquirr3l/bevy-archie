@@ -173,7 +173,7 @@ pub struct MotionGestureDetected {
 ///
 /// # Platform Support
 ///
-/// Bevy 0.17 does not expose gyroscope data from controllers directly.
+/// Bevy does not expose gyroscope data from controllers directly.
 /// To use real gyro data, you need to:
 ///
 /// 1. Access gilrs raw events to get gyro data from SDL2-supported controllers
@@ -211,7 +211,7 @@ pub fn update_gyro_data(
 ///
 /// # Platform Support
 ///
-/// Similar to gyro data, Bevy 0.17 does not expose accelerometer data directly.
+/// Similar to gyro data, Bevy does not expose accelerometer data directly.
 /// Inject real data via `AccelData::set_raw()` from a platform-specific source.
 pub fn update_accel_data(
     mut gamepads: Query<(Entity, &Gamepad, Option<&mut AccelData>)>,

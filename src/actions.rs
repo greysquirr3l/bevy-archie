@@ -269,6 +269,9 @@ pub enum AxisDirection {
 ///
 /// Generic over the action type, defaulting to [`GameAction`]. Add
 /// [`ActionlikePlugin`] to have a custom action type read from its bindings.
+///
+/// Serializing this type does not save its bindings, and deserializing it gives an empty
+/// map. With the `remapping` feature, use `SavedBindings` to save gamepad buttons.
 #[derive(Debug, Clone, Resource, Serialize, Deserialize, Reflect)]
 #[serde(bound = "")]
 #[reflect(Resource)]
@@ -787,7 +790,7 @@ pub fn update_action_state(
         &mut state,
         &virtual_axes.axes,
         &virtual_dpads.dpads,
-        |button| button.is_pressed(&keyboard, &all_gamepads),
+        |button| button.is_pressed_with_mouse(&keyboard, &mouse_buttons, &all_gamepads),
     );
 }
 
@@ -953,8 +956,8 @@ pub fn update_player_action_state(
                 player_axes.axes_for(player, &virtual_axes),
                 player_dpads.dpads_for(player, &virtual_dpads),
                 |button| match source.gamepad {
-                    Some((_, gamepad)) => button.is_pressed_on(&keyboard, gamepad),
-                    None => button.is_pressed(&keyboard, &all_gamepads),
+                    Some((_, gamepad)) => button.is_pressed_on(&keyboard, &mouse_buttons, gamepad),
+                    None => button.is_pressed_with_mouse(&keyboard, &mouse_buttons, &all_gamepads),
                 },
             );
         }

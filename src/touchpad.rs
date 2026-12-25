@@ -2,6 +2,7 @@
 //!
 //! This module provides touchpad input for PS4 `DualShock` 4 and PS5 `DualSense` controllers.
 
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 // ========== Touchpad Hardware Specifications ==========
@@ -185,14 +186,19 @@ impl TouchpadData {
     /// * `y` - Normalized Y position (0.0-1.0)
     /// * `active` - Whether the finger is touching
     pub fn set_finger(&mut self, finger_index: usize, x: f32, y: f32, active: bool) {
-        let finger = if finger_index == 0 {
-            &mut self.finger1
+        let (finger, previous) = if finger_index == 0 {
+            (&mut self.finger1, &mut self.prev_finger1)
         } else {
-            &mut self.finger2
+            (&mut self.finger2, &mut self.prev_finger2)
         };
+        let landed = active && !finger.active;
         finger.x = x.clamp(0.0, 1.0);
         finger.y = y.clamp(0.0, 1.0);
         finger.active = active;
+        if landed {
+            // The finger has not moved yet; it was elsewhere when it last lifted
+            *previous = finger.position();
+        }
     }
 
     /// Set finger data from raw hardware coordinates.
@@ -220,9 +226,10 @@ impl TouchpadData {
         self.set_finger(finger_index, x, y, active);
     }
 
-    /// Update frame state - call this at the end of your custom system.
+    /// Save the current finger positions to the `prev_` fields.
     ///
-    /// This saves current finger positions to prev_ fields for delta calculation.
+    /// [`detect_touchpad_gestures`] does this every frame. Only call it yourself if you
+    /// do not run that system; calling it before that system hides pinches from it.
     pub fn update_frame(&mut self) {
         self.prev_finger1 = self.finger1.position();
         self.prev_finger2 = self.finger2.position();
@@ -243,15 +250,11 @@ impl TouchpadData {
     #[cfg(feature = "motion-backends")]
     pub fn update_from_backend(&mut self, data: &crate::motion::backend::TouchpadData) {
         // Update finger 1
-        self.finger1.x = data.finger1.x.clamp(0.0, 1.0);
-        self.finger1.y = data.finger1.y.clamp(0.0, 1.0);
-        self.finger1.active = data.finger1.active;
+        self.set_finger(0, data.finger1.x, data.finger1.y, data.finger1.active);
         self.finger1.id = data.finger1.id;
 
         // Update finger 2
-        self.finger2.x = data.finger2.x.clamp(0.0, 1.0);
-        self.finger2.y = data.finger2.y.clamp(0.0, 1.0);
-        self.finger2.active = data.finger2.active;
+        self.set_finger(1, data.finger2.x, data.finger2.y, data.finger2.active);
         self.finger2.id = data.finger2.id;
 
         // Update button state
@@ -296,9 +299,9 @@ pub struct TouchpadGestureEvent {
 /// Configuration for touchpad sensitivity and gestures.
 #[derive(Debug, Clone, Resource)]
 pub struct TouchpadConfig {
-    /// Swipe detection threshold.
+    /// How far a finger must travel to count as a swipe, as a fraction of the touchpad.
     pub swipe_threshold: f32,
-    /// Tap detection time window.
+    /// Longest touch that counts as a tap (seconds).
     pub tap_time_window: f32,
     /// Whether touchpad is enabled.
     pub enabled: bool,
@@ -318,7 +321,7 @@ impl Default for TouchpadConfig {
 ///
 /// # Platform Support
 ///
-/// Bevy 0.17 does not expose touchpad data from controllers directly.
+/// Bevy does not expose touchpad data from controllers directly.
 /// This is primarily available on PS4/PS5 DualShock/DualSense controllers.
 ///
 /// To use real touchpad data, you need to:
@@ -339,7 +342,6 @@ impl Default for TouchpadConfig {
 ///     for mut touchpad in &mut gamepads {
 ///         touchpad.set_finger(0, f1_x, f1_y, f1_pressed);
 ///         touchpad.set_finger(1, f2_x, f2_y, f2_pressed);
-///         touchpad.update_frame();
 ///     }
 /// }
 /// ```
@@ -356,38 +358,109 @@ pub fn update_touchpad_data(
     }
 }
 
+/// How quickly a finger must cover [`TouchpadConfig::swipe_threshold`] to swipe (seconds).
+const SWIPE_TIME: f64 = 0.5;
+
+/// How far a finger may move during a tap, as a fraction of the touchpad.
+const TAP_MOVEMENT: f32 = 0.03;
+
+/// A touch in progress, from the first finger landing to the last one lifting.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct TouchInProgress {
+    started: f64,
+    /// Where and when the current stretch of movement started.
+    swipe_from: Vec2,
+    swipe_since: f64,
+    two_fingers: bool,
+    /// Whether it moved too far to be a tap.
+    moved: bool,
+    swiped: bool,
+}
+
 /// System to detect touchpad gestures.
+///
+/// A swipe is reported once per touch, as soon as the first finger has moved far enough.
+/// A tap is reported when the fingers lift.
 pub fn detect_touchpad_gestures(
     mut gamepads: Query<(Entity, &mut TouchpadData)>,
     config: Res<TouchpadConfig>,
     mut gesture_events: MessageWriter<TouchpadGestureEvent>,
+    time: Res<Time>,
+    mut touches: Local<HashMap<Entity, TouchInProgress>>,
 ) {
     if !config.enabled {
+        touches.clear();
         return;
     }
+    let now = time.elapsed_secs_f64();
+    touches.retain(|entity, _| gamepads.contains(*entity));
 
     for (entity, mut touchpad) in &mut gamepads {
-        // Detect swipes
-        let delta = touchpad.finger1_delta();
-        if delta.length() > config.swipe_threshold {
-            let gesture = if delta.x.abs() > delta.y.abs() {
-                if delta.x > 0.0 {
-                    TouchpadGesture::SwipeRight
-                } else {
-                    TouchpadGesture::SwipeLeft
-                }
-            } else if delta.y > 0.0 {
-                TouchpadGesture::SwipeDown
-            } else {
-                TouchpadGesture::SwipeUp
-            };
-
-            gesture_events.write(TouchpadGestureEvent {
-                gamepad: entity,
-                gesture,
-                position: touchpad.finger1.position(),
-                intensity: delta.length(),
+        let position = touchpad.finger1.position();
+        if touchpad.active_fingers() == 0 {
+            // Detect taps
+            if let Some(touch) = touches.remove(&entity)
+                && !touch.moved
+                && now - touch.started <= f64::from(config.tap_time_window)
+            {
+                gesture_events.write(TouchpadGestureEvent {
+                    gamepad: entity,
+                    gesture: if touch.two_fingers {
+                        TouchpadGesture::TwoFingerTap
+                    } else {
+                        TouchpadGesture::Tap
+                    },
+                    position,
+                    intensity: 1.0,
+                });
+            }
+        } else {
+            let touch = touches.entry(entity).or_insert(TouchInProgress {
+                started: now,
+                swipe_from: position,
+                swipe_since: now,
+                two_fingers: false,
+                moved: false,
+                swiped: false,
             });
+            touch.two_fingers |= touchpad.active_fingers() == 2;
+            touch.moved |= touchpad.finger1_delta().length() > TAP_MOVEMENT
+                || touchpad.finger2_delta().length() > TAP_MOVEMENT;
+
+            // Detect swipes
+            let travel = position - touch.swipe_from;
+            if touch.two_fingers || !touchpad.finger1.active {
+                touch.swipe_from = position;
+                touch.swipe_since = now;
+            } else if now - touch.swipe_since > SWIPE_TIME {
+                touch.moved |= travel.length() > TAP_MOVEMENT;
+                touch.swipe_from = position;
+                touch.swipe_since = now;
+            } else {
+                touch.moved |= travel.length() > TAP_MOVEMENT;
+                if !touch.swiped && travel.length() > config.swipe_threshold {
+                    touch.swiped = true;
+                    let gesture = if travel.x.abs() > travel.y.abs() {
+                        if travel.x > 0.0 {
+                            TouchpadGesture::SwipeRight
+                        } else {
+                            TouchpadGesture::SwipeLeft
+                        }
+                    } else if travel.y > 0.0 {
+                        TouchpadGesture::SwipeDown
+                    } else {
+                        TouchpadGesture::SwipeUp
+                    };
+
+                    gesture_events.write(TouchpadGestureEvent {
+                        gamepad: entity,
+                        gesture,
+                        position,
+                        intensity: travel.length(),
+                    });
+                }
+            }
         }
 
         // Detect pinch
