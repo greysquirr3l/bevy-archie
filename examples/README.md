@@ -18,7 +18,7 @@ cargo run --example <name> --features <feature>
 | --------- | ------------- | --------- |
 | **basic_input** | Simple input handling with device detection and action states | `cargo run --example basic_input` |
 | **controller_icons** | Display controller-specific button icons that adapt to the connected controller type | `cargo run --example controller_icons` |
-| **config_persistence** | Save and load controller settings to/from JSON files | `cargo run --example config_persistence` |
+| **config_persistence** | Save and load controller settings (TOML) | `cargo run --example config_persistence` |
 | **virtual_cursor** | Gamepad-controlled cursor for navigating mouse-based UIs | `cargo run --example virtual_cursor` |
 | **remapping** | Runtime button remapping UI for player customization | `cargo run --example remapping --features remapping` |
 

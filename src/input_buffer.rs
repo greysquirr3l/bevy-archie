@@ -81,33 +81,38 @@ impl InputBuffer {
         self.inputs.retain(|input| input.timestamp >= cutoff);
     }
 
-    /// Check if a sequence of actions was performed.
+    /// Check if a sequence of actions was performed, oldest action first.
+    ///
+    /// Other actions may come in between. The whole sequence must fit in `window`.
     #[must_use]
     pub fn check_sequence(&self, sequence: &[GameAction], window: Duration) -> bool {
-        if sequence.is_empty() || sequence.len() > self.inputs.len() {
-            return false;
-        }
+        self.sequence_completed_at(sequence, window).is_some()
+    }
 
+    /// When the latest full match of `sequence` was completed, if there is one.
+    fn sequence_completed_at(&self, sequence: &[GameAction], window: Duration) -> Option<f64> {
+        let (last, earlier) = sequence.split_last()?;
         let window_secs = window.as_secs_f64();
-        let mut seq_idx = 0;
 
-        for input in self.inputs.iter().rev() {
-            if let Some(&seq_action) = sequence.get(seq_idx)
-                && input.action == seq_action
-            {
-                seq_idx += 1;
-                if seq_idx == sequence.len() {
-                    // Check if all within window
-                    if let Some(first_input) = self.inputs.get(self.inputs.len() - seq_idx) {
-                        let first_time = first_input.timestamp;
-                        let last_time = input.timestamp;
-                        return (last_time - first_time) <= window_secs;
-                    }
-                }
+        let mut recent = self.inputs.iter().rev();
+        while let Some(end) = recent.next() {
+            if end.action != *last {
+                continue;
+            }
+
+            // Taking the nearest earlier match each time gives the shortest span.
+            let mut before = recent.clone();
+            let start = earlier.iter().rev().try_fold(end.timestamp, |_, action| {
+                before
+                    .find(|input| input.action == *action)
+                    .map(|input| input.timestamp)
+            });
+            if start.is_some_and(|start| end.timestamp - start <= window_secs) {
+                return Some(end.timestamp);
             }
         }
 
-        false
+        None
     }
 
     /// Get the last N actions.
@@ -144,7 +149,7 @@ pub struct Combo {
     pub name: String,
     /// Sequence of actions required.
     pub sequence: Vec<GameAction>,
-    /// Maximum time between inputs.
+    /// Maximum time from the first input of the sequence to the last.
     pub window: Duration,
     /// Whether this combo is enabled.
     pub enabled: bool,
@@ -163,6 +168,9 @@ impl Combo {
     }
 
     /// Set the window duration.
+    ///
+    /// A window longer than [`InputBuffer::window`] has no further effect, because
+    /// older inputs have already left the buffer.
     #[must_use]
     pub const fn with_window(mut self, window: Duration) -> Self {
         self.window = window;
@@ -203,7 +211,35 @@ impl ComboRegistry {
     }
 }
 
-/// Event fired when a combo is detected.
+/// Names of the combos completed by an input newer than `seen`, which is then moved up
+/// to the newest input. Each completed sequence is therefore reported once.
+fn newly_completed(
+    registry: &ComboRegistry,
+    buffer: &InputBuffer,
+    seen: &mut Option<f64>,
+) -> Vec<String> {
+    let Some(newest) = buffer.inputs.last().map(|input| input.timestamp) else {
+        return Vec::new();
+    };
+    let previous = seen.replace(newest);
+    if previous.is_some_and(|previous| newest <= previous) {
+        return Vec::new();
+    }
+
+    registry
+        .combos
+        .iter()
+        .filter(|combo| combo.enabled)
+        .filter(|combo| {
+            buffer
+                .sequence_completed_at(&combo.sequence, combo.window)
+                .is_some_and(|at| previous.is_none_or(|previous| at > previous))
+        })
+        .map(|combo| combo.name.clone())
+        .collect()
+}
+
+/// Event fired once when a combo is completed.
 #[derive(Debug, Clone, Message)]
 pub struct ComboDetected {
     /// Name of the detected combo.
@@ -308,15 +344,14 @@ pub fn detect_combos(
     buffer: Res<InputBuffer>,
     registry: Res<ComboRegistry>,
     mut combo_events: MessageWriter<ComboDetected>,
+    mut seen: Local<Option<f64>>,
 ) {
-    if buffer.is_changed() {
-        for combo_name in registry.check_combos(&buffer) {
-            combo_events.write(ComboDetected {
-                combo: combo_name,
-                gamepad: None,
-                player: None,
-            });
-        }
+    for combo_name in newly_completed(&registry, &buffer, &mut seen) {
+        combo_events.write(ComboDetected {
+            combo: combo_name,
+            gamepad: None,
+            player: None,
+        });
     }
 }
 
@@ -328,13 +363,14 @@ pub fn detect_player_combos(
     buffers: Res<PlayerInputBuffers>,
     registry: Res<ComboRegistry>,
     mut combo_events: MessageWriter<ComboDetected>,
+    mut seen: Local<bevy::platform::collections::HashMap<PlayerId, Option<f64>>>,
 ) {
     for player in buffers.players() {
         let Some(buffer) = buffers.get(player) else {
             continue;
         };
 
-        for combo_name in registry.check_combos(buffer) {
+        for combo_name in newly_completed(&registry, buffer, seen.entry(player).or_default()) {
             combo_events.write(ComboDetected {
                 combo: combo_name,
                 gamepad: None,
@@ -465,9 +501,15 @@ mod tests {
         buffer.current_time = 0.2;
         buffer.push(GameAction::Cancel, false);
 
-        // check_sequence looks backwards, so sequence should be in forward chronological order
-        let _sequence = vec![GameAction::Primary, GameAction::Confirm, GameAction::Cancel];
-        // Due to implementation details, just verify that buffer has inputs
+        let window = Duration::from_secs(1);
+        assert!(buffer.check_sequence(
+            &[GameAction::Primary, GameAction::Confirm, GameAction::Cancel],
+            window
+        ));
+        assert!(!buffer.check_sequence(
+            &[GameAction::Cancel, GameAction::Confirm, GameAction::Primary],
+            window
+        ));
         assert_eq!(buffer.inputs.len(), 3);
         assert_eq!(buffer.inputs[0].action, GameAction::Primary);
         assert_eq!(buffer.inputs[2].action, GameAction::Cancel);
@@ -705,13 +747,11 @@ mod tests {
 
         let mut buffers = PlayerInputBuffers::new();
 
-        // `Combo::check` walks the buffer backwards, so the first element of
-        // the sequence is the most recent input.
         let p0 = buffers.entry(PlayerId::new(0));
         p0.current_time = 0.0;
-        p0.push(GameAction::Secondary, true);
-        p0.current_time = 0.1;
         p0.push(GameAction::Primary, true);
+        p0.current_time = 0.1;
+        p0.push(GameAction::Secondary, true);
 
         let p1 = buffers.entry(PlayerId::new(1));
         p1.current_time = 0.0;

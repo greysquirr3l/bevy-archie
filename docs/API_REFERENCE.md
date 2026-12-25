@@ -50,4 +50,3 @@ bevy_archie uses Bevy message APIs (`MessageReader`, `MessageWriter`) for runtim
 
 - [Advanced Features Guide](ADVANCED_FEATURES.md)
 - [Hardware Integration Guide](HARDWARE_INTEGRATION_GUIDE.md)
-- [Test Coverage Guide](TEST_COVERAGE.md)

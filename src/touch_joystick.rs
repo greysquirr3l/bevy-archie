@@ -122,6 +122,8 @@ impl TouchJoystick {
     }
 
     /// Get the normalized axis value (-1 to 1 for each component).
+    ///
+    /// Uses screen coordinates, so positive Y is down, unlike a gamepad stick.
     #[must_use]
     pub fn axis(&self) -> Vec2 {
         if !self.active {
@@ -157,7 +159,8 @@ impl TouchJoystick {
     /// Get the angle of the joystick in radians (0 = right, PI/2 = up).
     #[must_use]
     pub fn angle(&self) -> f32 {
-        self.knob_offset.y.atan2(self.knob_offset.x)
+        // Touch positions grow downwards
+        (-self.knob_offset.y).atan2(self.knob_offset.x)
     }
 
     /// Check if the joystick is outside the deadzone.
@@ -468,14 +471,15 @@ mod tests {
         joystick.knob_offset = Vec2::new(50.0, 0.0);
         assert_eq!(joystick.direction_4way(), JoystickDirection::Right);
 
+        // Screen coordinates: positive Y is down
         joystick.knob_offset = Vec2::new(0.0, 50.0);
-        assert_eq!(joystick.direction_4way(), JoystickDirection::Up);
+        assert_eq!(joystick.direction_4way(), JoystickDirection::Down);
 
         joystick.knob_offset = Vec2::new(-50.0, 0.0);
         assert_eq!(joystick.direction_4way(), JoystickDirection::Left);
 
         joystick.knob_offset = Vec2::new(0.0, -50.0);
-        assert_eq!(joystick.direction_4way(), JoystickDirection::Down);
+        assert_eq!(joystick.direction_4way(), JoystickDirection::Up);
     }
 
     #[test]

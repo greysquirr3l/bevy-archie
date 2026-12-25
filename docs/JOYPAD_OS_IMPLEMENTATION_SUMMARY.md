@@ -209,7 +209,7 @@ cargo run --example controller_database
 
 ## Testing
 
-**All tests pass:** 274 tests ✅
+Run `cargo test --all-features`.
 
 **New test coverage:**
 

@@ -3,6 +3,7 @@
 //! This module handles automatic detection of which input device
 //! (mouse, keyboard, or gamepad) the player is currently using.
 
+use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 
 use crate::plugin::ControllerSystemSet;
@@ -67,7 +68,7 @@ pub struct InputDeviceState {
     /// The primary gamepad (first connected or manually selected).
     pub primary_gamepad: Option<Entity>,
 
-    /// Mouse movement threshold to consider mouse "active".
+    /// How far the mouse must move in one frame to become the active device.
     pub mouse_movement_threshold: f32,
 
     /// Whether to automatically switch devices based on input.
@@ -154,6 +155,9 @@ pub struct GamepadDisconnected {
     pub gamepad: Entity,
 }
 
+/// How far a stick must be pushed to make its gamepad the active device.
+const STICK_ACTIVITY_THRESHOLD: f32 = 0.3;
+
 /// System to detect input device changes based on user input.
 pub fn detect_input_device(
     mut state: ResMut<InputDeviceState>,
@@ -162,6 +166,7 @@ pub fn detect_input_device(
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     keyboard: Res<ButtonInput<KeyCode>>,
     gamepads: Query<(&Gamepad, Entity)>,
+    mut pushed_sticks: Local<HashSet<Entity>>,
 ) {
     // Reset change flag at start of frame
     state.device_changed = false;
@@ -173,7 +178,11 @@ pub fn detect_input_device(
     let previous = state.active_device;
 
     // Check for mouse activity
-    let mouse_moved = mouse_motion.read().count() > 0;
+    let mouse_travel: f32 = mouse_motion
+        .read()
+        .map(|motion| motion.delta.length())
+        .sum();
+    let mouse_moved = mouse_travel > 0.0 && mouse_travel >= state.mouse_movement_threshold;
     let mouse_clicked = mouse_buttons.get_just_pressed().next().is_some();
 
     if mouse_moved || mouse_clicked {
@@ -186,19 +195,30 @@ pub fn detect_input_device(
     }
 
     // Check for gamepad activity
+    let mut active_gamepad = None;
     for (gamepad, gamepad_entity) in gamepads.iter() {
         // Check if any button is pressed
         let has_button_input = gamepad.get_just_pressed().next().is_some();
 
-        // Check if any axis exceeds threshold
-        // Note: LeftStick and RightStick button variants were removed in Bevy 0.17
-        // This check is now simplified to just button presses
-        let has_axis_input = false;
+        // Check if a stick was just pushed. One that stays pushed does not count again,
+        // so it cannot take over from a mouse or keyboard used at the same time.
+        let deflection = gamepad
+            .left_stick()
+            .length()
+            .max(gamepad.right_stick().length());
+        let has_stick_input = if deflection > STICK_ACTIVITY_THRESHOLD {
+            pushed_sticks.insert(gamepad_entity)
+        } else {
+            pushed_sticks.remove(&gamepad_entity);
+            false
+        };
 
-        if has_button_input || has_axis_input {
-            state.set_active(InputDevice::Gamepad(gamepad_entity));
-            break;
+        if active_gamepad.is_none() && (has_button_input || has_stick_input) {
+            active_gamepad = Some(gamepad_entity);
         }
+    }
+    if let Some(gamepad) = active_gamepad {
+        state.set_active(InputDevice::Gamepad(gamepad));
     }
 
     // Fire event if device changed

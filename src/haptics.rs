@@ -4,8 +4,11 @@
 //! including simple rumble, complex patterns, and `DualSense` advanced haptics.
 
 use bevy::input::gamepad::{GamepadRumbleIntensity, GamepadRumbleRequest};
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use std::time::Duration;
+
+use crate::config::ControllerConfig;
 
 /// Rumble intensity for motors.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Reflect)]
@@ -207,77 +210,130 @@ pub fn handle_rumble_requests(
     }
 }
 
+/// The rumble last sent for a [`RumbleController`].
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SentRumble {
+    gamepad: Entity,
+    intensity: RumbleIntensity,
+    remaining: Duration,
+}
+
 /// System to update rumble controllers and apply patterns.
+///
+/// Follows [`ControllerConfig::vibration_enabled`] and
+/// [`ControllerConfig::vibration_intensity`].
+///
+/// Bevy adds overlapping rumbles together, so a new one is sent only when the strength
+/// changes, and the running one is stopped first. That also stops any rumble the app sent
+/// to the same gamepad through [`GamepadRumbleRequest`].
 pub fn update_rumble(
-    mut controllers: Query<&mut RumbleController>,
+    mut controllers: Query<(Entity, &mut RumbleController)>,
+    gamepads: Query<(), With<Gamepad>>,
     mut rumble_requests: MessageWriter<GamepadRumbleRequest>,
     time: Res<Time>,
+    config: Option<Res<ControllerConfig>>,
+    mut sent: Local<HashMap<Entity, SentRumble>>,
 ) {
-    for mut controller in &mut controllers {
+    let strength = config.map_or(1.0, |config| {
+        if config.vibration_enabled {
+            config.vibration_intensity.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    });
+    let delta = time.delta();
+    sent.retain(|entity, last| {
+        let keep = controllers.contains(*entity);
+        if !keep && last.intensity != RumbleIntensity::none() && gamepads.contains(last.gamepad) {
+            rumble_requests.write(GamepadRumbleRequest::Stop {
+                gamepad: last.gamepad,
+            });
+        }
+        keep
+    });
+
+    for (entity, mut controller) in &mut controllers {
+        let gamepad = controller.gamepad;
         if controller.duration.is_zero() {
+            if let Some(last) = sent.remove(&entity) {
+                if last.intensity != RumbleIntensity::none() {
+                    rumble_requests.write(GamepadRumbleRequest::Stop { gamepad });
+                }
+                controller.stop();
+            }
             continue;
         }
 
-        // Update duration
-        let delta = time.delta();
-        controller.duration = controller.duration.saturating_sub(delta);
+        let modifier = strength
+            * controller.pattern.map_or(1.0, |pattern| {
+                pattern_strength(pattern, controller.pattern_timer, controller.duration)
+            });
+        let next = SentRumble {
+            gamepad,
+            intensity: RumbleIntensity::new(
+                controller.intensity.low_frequency * modifier,
+                controller.intensity.high_frequency * modifier,
+            ),
+            remaining: controller.duration,
+        };
 
-        // Apply pattern modulation
-        let mut intensity = controller.intensity;
-        if let Some(pattern) = controller.pattern {
-            controller.pattern_timer += time.delta_secs();
-
-            let modifier = match pattern {
-                RumblePattern::Constant => 1.0,
-                RumblePattern::Pulse => (controller.pattern_timer * 8.0).sin().abs(),
-                RumblePattern::Explosion => {
-                    let t = controller.pattern_timer / controller.duration.as_secs_f32().max(0.001);
-                    (1.0 - t).max(0.0)
-                }
-                RumblePattern::DamageTap => {
-                    if controller.pattern_timer < 0.1 {
-                        1.0
-                    } else {
-                        0.0
-                    }
-                }
-                RumblePattern::HeavyImpact => {
-                    let t = controller.pattern_timer;
-                    if t < 0.15 {
-                        1.0
-                    } else {
-                        (0.5 - t).max(0.0) * 2.0
-                    }
-                }
-                RumblePattern::Engine => (controller.pattern_timer * 30.0).sin().mul_add(0.1, 0.3),
-                RumblePattern::Heartbeat => {
-                    let beat = (controller.pattern_timer * 2.0).sin();
-                    if beat > 0.8 { 1.0 } else { 0.0 }
-                }
-            };
-
-            intensity.low_frequency *= modifier;
-            intensity.high_frequency *= modifier;
+        let last = sent.get(&entity).copied();
+        if last != Some(next) {
+            if last.is_some_and(|last| last.intensity != RumbleIntensity::none()) {
+                rumble_requests.write(GamepadRumbleRequest::Stop { gamepad });
+            }
+            if next.intensity != RumbleIntensity::none() {
+                rumble_requests.write(GamepadRumbleRequest::Add {
+                    gamepad,
+                    intensity: GamepadRumbleIntensity {
+                        strong_motor: next.intensity.low_frequency,
+                        weak_motor: next.intensity.high_frequency,
+                    },
+                    duration: next.remaining,
+                });
+            }
         }
 
-        // Send rumble request to Bevy's gamepad system
-        // We send a short duration since we're updating every frame
-        let frame_duration = Duration::from_millis(100);
-        rumble_requests.write(GamepadRumbleRequest::Add {
-            gamepad: controller.gamepad,
-            intensity: GamepadRumbleIntensity {
-                strong_motor: intensity.low_frequency,
-                weak_motor: intensity.high_frequency,
+        controller.duration = controller.duration.saturating_sub(delta);
+        controller.pattern_timer += delta.as_secs_f32();
+        sent.insert(
+            entity,
+            SentRumble {
+                remaining: controller.duration,
+                ..next
             },
-            duration: frame_duration,
-        });
+        );
+    }
+}
 
-        // Stop if duration expired
-        if controller.duration.is_zero() {
-            rumble_requests.write(GamepadRumbleRequest::Stop {
-                gamepad: controller.gamepad,
-            });
-            controller.stop();
+/// How strong a pattern is `elapsed` seconds in, with `remaining` still to play.
+fn pattern_strength(pattern: RumblePattern, elapsed: f32, remaining: Duration) -> f32 {
+    match pattern {
+        RumblePattern::Constant => 1.0,
+        RumblePattern::Pulse => (elapsed * 8.0).sin().abs(),
+        RumblePattern::Explosion => {
+            let remaining = remaining.as_secs_f32();
+            remaining / (elapsed + remaining).max(0.001)
+        }
+        RumblePattern::DamageTap => {
+            if elapsed < 0.1 {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        RumblePattern::HeavyImpact => {
+            if elapsed < 0.15 {
+                1.0
+            } else {
+                (0.5 - elapsed).max(0.0) * 2.0
+            }
+        }
+        RumblePattern::Engine => (elapsed * 30.0).sin().mul_add(0.1, 0.3),
+        RumblePattern::Heartbeat => {
+            let beat = (elapsed * 2.0).sin();
+            if beat > 0.8 { 1.0 } else { 0.0 }
         }
     }
 }

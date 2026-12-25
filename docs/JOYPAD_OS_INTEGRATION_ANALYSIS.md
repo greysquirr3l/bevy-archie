@@ -125,7 +125,7 @@ This validates your current `GyroData` and `AccelData` structures are correct! T
 
 **Actionable Insight**:
 
-- Your motion data structures in [motion/mod.rs](cci:1://file:///Users/nickcampbell/Projects/rust/alchemy_blast/reference_projects/bevy-archie/src/motion/mod.rs:0:0-0:0) align with Joypad OS
+- Your motion data structures in [motion/mod.rs](../src/motion/mod.rs) align with Joypad OS
 - Focus on the **driver integration** (HID/SDL2) rather than changing data structures
 - Reference their PS5 DualSense parsing for calibration values
 
@@ -155,7 +155,7 @@ typedef struct __attribute__((packed)) {
 ```
 
 **For Bevy Archie**:
-Your `TouchpadData` structure in [touchpad.rs](cci:1://file:///Users/nickcampbell/Projects/rust/alchemy_blast/reference_projects/bevy-archie/src/touchpad.rs:0:0-0:0) should follow this pattern for PS4/PS5 compatibility.
+Your `TouchpadData` structure in [touchpad.rs](../src/touchpad.rs) should follow this pattern for PS4/PS5 compatibility.
 
 ---
 

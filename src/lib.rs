@@ -32,16 +32,16 @@
 //! - Controller icon system with automatic layout detection
 //! - Input action mapping with customizable bindings
 //! - Controller remapping at runtime
-//! - Virtual keyboard for controller text input
+//! - Virtual keyboard input logic for controller text entry
 //! - Configurable deadzones and sensitivity
 //! - Haptic feedback and rumble patterns
 //! - Input buffering and combo detection
 //! - Multiplayer controller ownership
-//! - Gyroscope and accelerometer support
-//! - `PlayStation` touchpad support
+//! - Gyroscope, accelerometer and touchpad data types and gestures (the app supplies
+//!   the sensor data)
 //! - Action modifiers (hold, double-tap, long-press)
 //! - Controller profiles and auto-detection
-//! - Debug tools and input visualization
+//! - Debug logging of gamepad input
 //!
 //! ## Quick Start
 //!

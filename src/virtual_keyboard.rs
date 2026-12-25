@@ -393,44 +393,37 @@ pub fn handle_keyboard_input(
     config: Res<VirtualKeyboardConfig>,
 ) {
     for gamepad in gamepads.iter() {
+        let rows = if keyboard.current_page == 0 {
+            [&config.numbers, &config.row1, &config.row2, &config.row3]
+        } else {
+            [
+                &config.numbers,
+                &config.symbols1,
+                &config.symbols2,
+                &config.symbols3,
+            ]
+        };
+        let keys: Vec<char> = rows.into_iter().flat_map(|row| row.chars()).collect();
+
         // D-pad navigation
         if gamepad.just_pressed(GamepadButton::DPadUp) {
-            keyboard.move_focus(FocusDirection::Up, 40); // Approximate total keys
+            keyboard.move_focus(FocusDirection::Up, keys.len());
         }
         if gamepad.just_pressed(GamepadButton::DPadDown) {
-            keyboard.move_focus(FocusDirection::Down, 40);
+            keyboard.move_focus(FocusDirection::Down, keys.len());
         }
         if gamepad.just_pressed(GamepadButton::DPadLeft) {
-            keyboard.move_focus(FocusDirection::Left, 40);
+            keyboard.move_focus(FocusDirection::Left, keys.len());
         }
         if gamepad.just_pressed(GamepadButton::DPadRight) {
-            keyboard.move_focus(FocusDirection::Right, 40);
+            keyboard.move_focus(FocusDirection::Right, keys.len());
         }
 
         // Confirm key press (A button)
-        if gamepad.just_pressed(GamepadButton::South) {
-            // Get the character at focused_key and add it
-            let rows = if keyboard.current_page == 0 {
-                vec![&config.numbers, &config.row1, &config.row2, &config.row3]
-            } else {
-                vec![
-                    &config.numbers,
-                    &config.symbols1,
-                    &config.symbols2,
-                    &config.symbols3,
-                ]
-            };
-
-            let mut current_index = 0;
-            for row in rows {
-                for c in row.chars() {
-                    if current_index == keyboard.focused_key {
-                        keyboard.add_char(c);
-                        break;
-                    }
-                    current_index += 1;
-                }
-            }
+        if gamepad.just_pressed(GamepadButton::South)
+            && let Some(key) = keys.get(keyboard.focused_key)
+        {
+            keyboard.add_char(*key);
         }
 
         // Backspace (X button)

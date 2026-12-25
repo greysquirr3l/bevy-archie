@@ -16,38 +16,40 @@ A comprehensive game controller support module for the Bevy engine, inspired by 
 
 ## Controller Support Matrix
 
-| Controller           | Gyroscope | Touchpad | Adaptive Triggers | Rumble | Layout      |
-|----------------------|:---------:|:--------:|:-----------------:|:------:|-------------|
-| Xbox 360             | 🔴        | 🔴       | 🔴                | ✅     | Xbox        |
-| Xbox One             | 🔴        | 🔴       | 🔴                | ✅     | Xbox        |
-| Xbox Series X\|S     | 🔴        | 🔴       | 🔴                | ✅     | Xbox        |
-| PlayStation 3        | ✅        | 🔴       | 🔴                | ✅     | PlayStation |
-| PlayStation 4        | ✅        | ✅       | 🔴                | ✅     | PlayStation |
-| PlayStation 5        | ✅        | ✅       | ✅                | ✅     | PlayStation |
-| Switch Pro           | ✅        | 🔴       | 🔴                | ✅     | Nintendo    |
-| Switch 2 Pro         | ✅        | 🔴       | 🔴                | ✅     | Nintendo    |
-| Switch 2 GameCube    | ✅        | 🔴       | 🔴                | ✅     | Nintendo    |
-| Switch Joy-Con       | ✅        | 🔴       | 🔴                | ✅     | Nintendo    |
-| Steam Controller     | ✅        | ✅       | 🔴                | ✅     | Xbox        |
-| Stadia               | ✅        | 🔴       | 🔴                | ✅     | Xbox        |
-| Amazon Luna          | 🔴        | 🔴       | 🔴                | ✅     | Xbox        |
-| 8BitDo M30           | 🔴        | 🔴       | 🔴                | ✅     | Nintendo    |
-| 8BitDo SN30 Pro      | 🔴        | 🔴       | 🔴                | ✅     | Nintendo    |
-| HORI Fighting Cmd    | 🔴        | 🔴       | 🔴                | ✅     | PlayStation |
-| Generic              | 🔶        | 🔶       | 🔴                | ✅     | Xbox        |
+| Controller | Gyroscope | Touchpad | Adaptive Triggers | Rumble | Layout |
+| --- | --- | --- | --- | --- | --- |
+| Xbox 360 | 🔴 | 🔴 | 🔴 | ✅ | Xbox |
+| Xbox One | 🔴 | 🔴 | 🔴 | ✅ | Xbox |
+| Xbox Series X\|S | 🔴 | 🔴 | 🔴 | ✅ | Xbox |
+| PlayStation 3 | 🟡 | 🔴 | 🔴 | ✅ | PlayStation |
+| PlayStation 4 | 🟡 | 🟡 | 🔴 | ✅ | PlayStation |
+| PlayStation 5 | 🟡 | 🟡 | 🟡 | ✅ | PlayStation |
+| Switch Pro | 🟡 | 🔴 | 🔴 | ✅ | Nintendo |
+| Switch 2 Pro | 🟡 | 🔴 | 🔴 | ✅ | Nintendo |
+| Switch 2 GameCube | 🟡 | 🔴 | 🔴 | ✅ | Nintendo |
+| Switch Joy-Con | 🟡 | 🔴 | 🔴 | ✅ | Nintendo |
+| Steam Controller | 🟡 | 🟡 | 🔴 | ✅ | Xbox |
+| Stadia | 🔶 | 🔴 | 🔴 | ✅ | Xbox |
+| Amazon Luna | 🔴 | 🔴 | 🔴 | ✅ | Xbox |
+| 8BitDo M30 | 🔴 | 🔴 | 🔴 | 🔴 | Genesis |
+| 8BitDo SN30 Pro | 🟡 | 🔴 | 🔴 | ✅ | Nintendo |
+| HORI Fighting Cmd | 🔴 | 🔴 | 🔴 | 🔶 | Arcade |
+| Generic | 🔶 | 🔶 | 🔴 | ✅ | Xbox |
 
-> **Legend**: ✅ Supported | 🔴 Hardware limitation | 🔶 Unknown (varies by device)
+> **Legend**: ✅ Supported | 🟡 The controller has it, but your app must connect it | 🔴 Hardware limitation | 🔶 Unconfirmed, or varies by device
 >
-> **Note**: Gyroscope, touchpad, and adaptive triggers require platform-specific implementations. See [Advanced Features Guide](docs/ADVANCED_FEATURES.md) for details.
+> **Rumble** works on Linux and Windows when the controller's driver supports it. It does not work on macOS or the web, because gilrs, which Bevy uses for gamepads, has no rumble support there.
+>
+> **Note**: Bevy does not expose gyroscope or touchpad data, and this crate does not read it from the hardware. Your app must supply it, for example through HID or SDL2; gesture detection then works on that data. For adaptive triggers the crate only reports whether the controller has them. See the [Hardware Integration Guide](docs/HARDWARE_INTEGRATION_GUIDE.md).
 
 ## Version Compatibility
 
-| bevy | bevy_archie                                                                       |
-|------|-----------------------------------------------------------------------------------|
-| 0.20 | 0.7.x (`main`)                                                                    |
+| bevy | bevy_archie |
+| --- | --- |
+| 0.20 | 0.7.x (`main`) |
 | 0.19 | [0.3.x (`bevy-0.19`)](https://github.com/greysquirr3l/bevy-archie/tree/bevy-0.19) |
 | 0.18 | [0.2.x (`bevy-0.18`)](https://github.com/greysquirr3l/bevy-archie/tree/bevy-0.18) |
-| 0.17 | 0.1.x (final, on [crates.io](https://crates.io/crates/bevy_archie/versions))      |
+| 0.17 | 0.1.x (final, on [crates.io](https://crates.io/crates/bevy_archie/versions)) |
 
 > `main` is Bevy 0.20.x and requires Rust 1.97.1+. Bevy 0.17 is no longer maintained; the `bevy-0.17` branch has been retired.
 
@@ -58,27 +60,26 @@ A comprehensive game controller support module for the Bevy engine, inspired by 
 - **Input Device Detection**: Automatically detect and switch between mouse, keyboard, and gamepad input
 - **Input Action Mapping**: Abstract input actions with customizable bindings for gamepad, keyboard, and mouse
 - **Action State Tracking**: Query pressed, just_pressed, just_released states and analog values for any action
-- **Per-Stick Settings**: Independent sensitivity and inversion for left/right analog sticks
-- **Deadzone Configuration**: Configurable stick deadzones with per-stick customization
+- **Stick Settings**: Deadzone, plus separate sensitivity and inversion for each stick. The virtual cursor uses them; action bindings use their own thresholds, so apply `ControllerConfig::apply_deadzone_2d` and `apply_inversion` yourself when you read a stick directly
 
 ### Controller Support
 
 - **Controller Icon System**: Asset-agnostic icon mapping system that adapts to controller type (Xbox, PlayStation, Nintendo, Steam, Stadia, Generic). Bring your own icon assets or use any compatible pack.
 - **Controller Profiles**: Automatic detection and profile loading based on vendor/product IDs
 - **Multi-controller Support**: Handle multiple connected controllers with player assignment
-- **Controller Layout Detection**: Auto-detect and adapt UI to controller type
+- **Controller Layout Detection**: `ControllerConfig::layout()` follows the gamepad in use
 
 ### Advanced Input Features
 
-- **Haptic Feedback**: Rumble and vibration patterns (Constant, Pulse, Explosion, DamageTap, HeavyImpact, Engine, Heartbeat) - fully implemented
+- **Haptic Feedback**: Rumble and vibration patterns (Constant, Pulse, Explosion, DamageTap, HeavyImpact, Engine, Heartbeat)
 - **Input Buffering**: Record and analyze input sequences for fighting game-style combo detection
 - **Action Modifiers**: Detect Tap, Hold, DoubleTap, LongPress, and Released events on actions
 - **Button Chords**: Detect simultaneous button combinations with configurable clash resolution
 - **Virtual Input Composites**: Combine buttons into virtual axes (`VirtualAxis`, `VirtualDPad`, `VirtualDPad3D`)
-- **Conditional Bindings**: Context-aware actions that activate based on game state or custom conditions
+- **Conditional Bindings**: Conditions based on game state or custom rules, which your systems evaluate
 - **Input State Machine**: Define state machines driven by input actions with automatic transitions
-- **Gyroscope Support**: Motion controls for PS4/PS5/Switch/Stadia/Steam controllers - complete gesture detection and data structures, needs hardware driver integration (HID/SDL2). See [ps5_dualsense_motion.rs](examples/ps5_dualsense_motion.rs) and [switch_pro_gyro.rs](examples/switch_pro_gyro.rs)
-- **Touchpad Support**: PS4/PS5/Steam touchpad input with multi-touch and gesture detection (swipe, pinch, tap) - complete gesture detection and data structures, needs hardware driver integration (HID/SDL2). See [ps5_dualsense_motion.rs](examples/ps5_dualsense_motion.rs) and [steam_touchpad.rs](examples/steam_touchpad.rs)
+- **Gyroscope Data**: Data types plus flick and shake detection for motion controls. Your app must supply the sensor data. For starting points, see [ps5_dualsense_motion.rs](examples/ps5_dualsense_motion.rs) and [switch_pro_gyro.rs](examples/switch_pro_gyro.rs)
+- **Touchpad Data**: Two-finger data types plus swipe, pinch and tap detection. Your app must supply the touch data. For starting points, see [ps5_dualsense_motion.rs](examples/ps5_dualsense_motion.rs) and [steam_touchpad.rs](examples/steam_touchpad.rs)
 
 ### Multiplayer
 
@@ -88,16 +89,15 @@ A comprehensive game controller support module for the Bevy engine, inspired by 
 
 ### UI & Configuration
 
-- **Controller Remapping**: Allow players to remap controller buttons at runtime
-- **Virtual Keyboard**: On-screen keyboard for controller-friendly text input
+- **Controller Remapping**: Let players remap controller buttons at runtime; you build the menu
+- **Virtual Keyboard**: Text entry with a controller - handles focus, typing and editing; you draw the keys
 - **Virtual Cursor**: Gamepad-controlled cursor for mouse-based UI navigation
 - **Configuration Persistence**: Save and load controller settings with Bevy's `SettingsPlugin`
 
 ### Developer Tools
 
-- **Input Debugging**: Visualize input states, history, and analog values
-- **Input Recording**: Record input sequences for testing and replay
-- **Input Playback**: Play back recorded inputs for automated testing
+- **Input Debugging**: Log button presses and stick movement
+- **Input Recording and Playback**: Containers for timed inputs. Your app calls `InputRecorder::record` and acts on `InputPlayback::get_next`; neither is connected to `ActionState`
 - **Input Mocking**: `MockInput` and `MockInputPlugin` for unit testing input-dependent systems
 - **Build Helpers**: Generate icon manifests and organize controller assets at build time
 
@@ -107,7 +107,7 @@ A comprehensive game controller support module for the Bevy engine, inspired by 
 
 ### Networking
 
-- **Input Synchronization**: `ActionDiff` and `ActionDiffBuffer` for efficient network input sync with rollback support
+- **Input Synchronization**: `ActionDiff` and `ActionDiffBuffer` for sending input changes over the network. Transport, applying the changes, and rollback are up to your app
 
 ## Supported Controllers
 
@@ -138,24 +138,24 @@ bevy_archie = { version = "0.7", features = ["full"] }
 
 ### Cargo Features
 
-| Feature            | Description                                                           |
-| ------------------ | --------------------------------------------------------------------- |
-| `icons`            | Auto-update icon displays when the detected controller layout changes |
-| `virtual_keyboard` | On-screen keyboard for controller-driven text input                   |
-| `remapping`        | Runtime controller remapping (UI + `RemapButton` component)           |
-| `motion-backends`  | Motion backend abstractions - required by any motion backend          |
-| `dualsense`        | DualSense (PS5) support over HID - implies `motion-backends`          |
-| `full`             | Enables `icons`, `virtual_keyboard`, and `remapping`                  |
+| Feature | Description |
+| --- | --- |
+| `icons` | Auto-update icon displays when the detected controller layout changes |
+| `virtual_keyboard` | Controller-driven text input logic (you draw the keys) |
+| `remapping` | Runtime controller remapping (you build the menu) |
+| `motion-backends` | Motion backend abstractions - required by any motion backend |
+| `dualsense` | DualSense backend placeholder, does not read the controller yet |
+| `full` | Enables `icons`, `virtual_keyboard`, and `remapping` |
 
 No features are enabled by default; the core input, detection, icon, and configuration
 APIs are always available.
 
 ### Library Size
 
-| Configuration    | Pre-link (.rlib) | Final Binary Impact |
-| ---------------- | ---------------- | ------------------- |
-| Default features | ~7.3 MB          | ~200-400 KB         |
-| `full` feature   | ~9.8 MB          | ~300-500 KB         |
+| Configuration | Pre-link (.rlib) | Final Binary Impact |
+| --- | --- | --- |
+| Default features | ~7.3 MB | ~200-400 KB |
+| `full` feature | ~9.8 MB | ~300-500 KB |
 
 The `.rlib` size includes Rust metadata and monomorphization templates. After LTO and dead code elimination, bevy_archie adds roughly **0.5-1%** overhead on top of a typical Bevy application (~50-80 MB).
 
@@ -373,21 +373,31 @@ If your icon pack uses different naming, create a thin wrapper or use symbolic l
 
 ## Remapping
 
-Enable controller remapping in your settings menu. This requires the `remapping` Cargo feature:
+Let players change gamepad buttons from your settings menu. This requires the `remapping` Cargo
+feature. Send `StartRemapEvent` to wait for a button press, then read the result from `RemapEvent`:
 
 ```rust
 use bevy::prelude::*;
+use bevy_archie::remapping::{RemapEvent, StartRemapEvent};
 use bevy_archie::prelude::*;
 
-fn spawn_remap_ui(mut commands: Commands) {
-    commands.spawn((
-        RemapButton {
-            action: GameAction::Confirm,
-        },
-        // ... UI components
-    ));
+fn start_remap(mut start: MessageWriter<StartRemapEvent>) {
+    start.write(StartRemapEvent::new(GameAction::Confirm));
+}
+
+fn show_result(mut results: MessageReader<RemapEvent>) {
+    for result in results.read() {
+        println!("{result:?}");
+    }
 }
 ```
+
+- The new button replaces the action's old ones. Its stick and keyboard bindings stay.
+- A button that another action uses is reported as `RemapEvent::Conflict` and not applied.
+- East (B / Circle) and Escape cancel, so East cannot be assigned this way.
+
+`SavedBindings` can be serialized to save the gamepad buttons. The crate draws no menu; `RemapButton`
+is a marker for your own UI. See [remapping.rs](examples/remapping.rs) for a complete example.
 
 ## Configuration
 
@@ -415,7 +425,10 @@ fn configure_controller(mut config: ResMut<ControllerConfig>) {
 ```
 
 `config.layout()` returns the layout currently in effect — the forced layout if one is set,
-otherwise the auto-detected one.
+otherwise the one detected for the gamepad in use.
+
+These settings are stored for your app to use, but nothing in the crate reads them yet:
+`swap_sticks`, `hold_threshold`, `repeat_delay`, and `repeat_rate`.
 
 ## Virtual Cursor
 
@@ -520,7 +533,7 @@ Bevy-archie includes several examples to help you get started:
 These examples show how to integrate real hardware for gyro and touchpad:
 
 - **[ps5_dualsense_motion.rs](examples/ps5_dualsense_motion.rs)**: DualSense gyro + touchpad via hidapi
-  - Complete HID report parsing reference
+  - Template: the HID code is commented out until you add `hidapi`
   - Both USB and Bluetooth modes
   - Calibration and data injection patterns
   
@@ -548,6 +561,8 @@ cargo run --example ps5_dualsense_motion --features motion-backends
 - **Steam**: Steam Controller, Steam Deck
 - **Stadia**: Google Stadia Controller (Bluetooth mode)
 - **Amazon Luna**: Amazon Luna Controller (Xbox-style layout)
+- **Arcade**: HORI Fighting Commander
+- **Genesis**: 8BitDo M30
 - **Generic**: Fallback for unrecognized controllers
 
 ## Documentation Map

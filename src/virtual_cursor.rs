@@ -146,7 +146,11 @@ pub fn update_virtual_cursor(
                     // Apply inversion
                     input = config.apply_inversion(input, virtual_cursor.use_left_stick);
 
-                    cursor_delta = input * virtual_cursor.speed * time.delta_secs();
+                    // The stick pushed furthest wins, so an idle gamepad has no effect
+                    let delta = input * virtual_cursor.speed * time.delta_secs();
+                    if delta.length_squared() > cursor_delta.length_squared() {
+                        cursor_delta = delta;
+                    }
                 }
             }
         }
@@ -174,17 +178,29 @@ pub fn update_virtual_cursor(
 pub fn handle_virtual_cursor_clicks(
     mut cursor_state: ResMut<VirtualCursorState>,
     gamepads: Query<&Gamepad>,
+    mut clicking: Local<bool>,
 ) {
     cursor_state.reset_frame_state();
 
+    // A button to click
+    let mut held = false;
     for gamepad in gamepads.iter() {
-        // A button to click
+        held |= gamepad.pressed(GamepadButton::South);
         if gamepad.just_pressed(GamepadButton::South) {
+            // Let go and pressed again within a frame counts as a new click
+            if gamepad.just_released(GamepadButton::South) {
+                cursor_state.click_state = ClickState::Idle;
+            }
             cursor_state.start_click();
+            *clicking = true;
         }
-        if gamepad.just_released(GamepadButton::South) {
-            cursor_state.end_click();
-        }
+    }
+
+    // A button pressed and released within one frame shows as a click this frame and as
+    // a release on the next one
+    if *clicking && !held && !cursor_state.just_clicked() {
+        cursor_state.end_click();
+        *clicking = false;
     }
 }
 
