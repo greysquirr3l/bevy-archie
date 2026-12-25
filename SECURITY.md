@@ -49,6 +49,8 @@ This library processes controller input from hardware devices. While the library
 
 * Controller input is read through Bevy's gamepad abstraction layer
 * Configuration files are loaded from TOML, via Bevy's `SettingsPlugin`, and should be validated before use
+* `SavedBindings` can be loaded from a file your app chooses. Treat that file as user-editable: it can
+  bind any gamepad button to any action
 * The `networking` module serializes and deserializes action diffs as JSON
   (`serialize_diffs` / `deserialize_diffs`). These helpers are transport-agnostic and are **not**
   authenticated, encrypted, or size-limited by this library. Treat every byte passed to
