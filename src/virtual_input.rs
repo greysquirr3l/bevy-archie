@@ -116,8 +116,13 @@ impl VirtualAxis {
     /// Get the axis value based on current input state.
     #[must_use]
     pub fn value(&self, keyboard: &ButtonInput<KeyCode>, gamepads: &Query<&Gamepad>) -> f32 {
-        let neg = self.negative.is_pressed(keyboard, gamepads);
-        let pos = self.positive.is_pressed(keyboard, gamepads);
+        self.value_with(|button| button.is_pressed(keyboard, gamepads))
+    }
+
+    /// Get the axis value, asking `is_pressed` about each button.
+    pub(crate) fn value_with(&self, is_pressed: impl Fn(&VirtualButton) -> bool) -> f32 {
+        let neg = is_pressed(&self.negative);
+        let pos = is_pressed(&self.positive);
 
         match (neg, pos) {
             (true, false) => -1.0,
@@ -230,10 +235,15 @@ impl VirtualDPad {
     /// Get the 2D axis value based on current input state.
     #[must_use]
     pub fn axis_pair(&self, keyboard: &ButtonInput<KeyCode>, gamepads: &Query<&Gamepad>) -> Vec2 {
-        let up = self.up.is_pressed(keyboard, gamepads);
-        let down = self.down.is_pressed(keyboard, gamepads);
-        let left = self.left.is_pressed(keyboard, gamepads);
-        let right = self.right.is_pressed(keyboard, gamepads);
+        self.axis_pair_with(|button| button.is_pressed(keyboard, gamepads))
+    }
+
+    /// Get the 2D value, asking `is_pressed` about each button.
+    pub(crate) fn axis_pair_with(&self, is_pressed: impl Fn(&VirtualButton) -> bool) -> Vec2 {
+        let up = is_pressed(&self.up);
+        let down = is_pressed(&self.down);
+        let left = is_pressed(&self.left);
+        let right = is_pressed(&self.right);
 
         let x = match (left, right) {
             (true, false) => -1.0,
@@ -354,6 +364,15 @@ impl VirtualButton {
         match self {
             Self::Key(key) => keyboard.pressed(*key),
             Self::Gamepad(button) => gamepads.iter().any(|gamepad| gamepad.pressed(*button)),
+            Self::Mouse(_) => false, // Mouse handled separately
+        }
+    }
+
+    /// Check if this virtual button is pressed, reading gamepad buttons from one pad only.
+    pub(crate) fn is_pressed_on(&self, keyboard: &ButtonInput<KeyCode>, gamepad: &Gamepad) -> bool {
+        match self {
+            Self::Key(key) => keyboard.pressed(*key),
+            Self::Gamepad(button) => gamepad.pressed(*button),
             Self::Mouse(_) => false, // Mouse handled separately
         }
     }

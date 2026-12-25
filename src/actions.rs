@@ -6,13 +6,20 @@
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::any::TypeId;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
+use std::marker::PhantomData;
 
-use crate::multiplayer::{ControllerOwnership, PlayerActionMap, PlayerActionState, PlayerId};
+use crate::config::ControllerConfig;
+use crate::multiplayer::{
+    ControllerOwnership, PlayerActionMap, PlayerActionState, PlayerDeviceSettings, PlayerDevices,
+    PlayerId,
+};
+use crate::plugin::ControllerSystemSet;
 use crate::virtual_input::{
     PlayerVirtualAxisBindings, PlayerVirtualDPadBindings, VirtualAxis, VirtualAxisBindings,
-    VirtualDPad, VirtualDPadBindings,
+    VirtualButton, VirtualDPad, VirtualDPadBindings,
 };
 
 /// Trait for types that can be used as action identifiers.
@@ -63,6 +70,14 @@ pub trait Actionlike: Clone + Copy + PartialEq + Eq + Hash + Send + Sync + 'stat
     fn is_required(&self) -> bool {
         false
     }
+
+    /// The bindings [`ActionlikePlugin`] and [`PlayerActionMap::entry`] start from.
+    ///
+    /// Empty unless overridden.
+    #[must_use]
+    fn default_bindings() -> ActionMap<Self> {
+        ActionMap::empty()
+    }
 }
 
 impl Actionlike for GameAction {
@@ -80,6 +95,10 @@ impl Actionlike for GameAction {
 
     fn is_required(&self) -> bool {
         Self::is_required(*self)
+    }
+
+    fn default_bindings() -> ActionMap<Self> {
+        ActionMap::default()
     }
 }
 
@@ -247,38 +266,39 @@ pub enum AxisDirection {
 }
 
 /// Resource containing action-to-input mappings.
+///
+/// Generic over the action type, defaulting to [`GameAction`]. Add
+/// [`ActionlikePlugin`] to have a custom action type read from its bindings.
 #[derive(Debug, Clone, Resource, Serialize, Deserialize, Reflect)]
+#[serde(bound = "")]
 #[reflect(Resource)]
-pub struct ActionMap {
+pub struct ActionMap<A: Actionlike = GameAction> {
     /// Gamepad button bindings
     #[reflect(ignore)]
     #[serde(skip)]
-    pub gamepad_bindings: HashMap<GameAction, Vec<GamepadButton>>,
+    pub gamepad_bindings: HashMap<A, Vec<GamepadButton>>,
 
     /// Gamepad axis bindings (action -> (axis, direction, threshold))
     #[reflect(ignore)]
     #[serde(skip)]
-    pub axis_bindings: HashMap<GameAction, Vec<(GamepadAxis, AxisDirection, f32)>>,
+    pub axis_bindings: HashMap<A, Vec<(GamepadAxis, AxisDirection, f32)>>,
 
     /// Keyboard bindings
     #[reflect(ignore)]
     #[serde(skip)]
-    pub key_bindings: HashMap<GameAction, Vec<KeyCode>>,
+    pub key_bindings: HashMap<A, Vec<KeyCode>>,
 
     /// Mouse button bindings
     #[reflect(ignore)]
     #[serde(skip)]
-    pub mouse_bindings: HashMap<GameAction, Vec<MouseButton>>,
+    pub mouse_bindings: HashMap<A, Vec<MouseButton>>,
 }
 
+// Implemented for `GameAction` only, so that `ActionMap::default()` still infers its
+// action type where nothing else names it, such as `insert_resource(ActionMap::default())`.
 impl Default for ActionMap {
     fn default() -> Self {
-        let mut map = Self {
-            gamepad_bindings: HashMap::new(),
-            axis_bindings: HashMap::new(),
-            key_bindings: HashMap::new(),
-            mouse_bindings: HashMap::new(),
-        };
+        let mut map = Self::empty();
 
         // Default gamepad bindings
         map.bind_gamepad(GameAction::Confirm, GamepadButton::South);
@@ -372,9 +392,20 @@ impl Default for ActionMap {
     }
 }
 
-impl ActionMap {
+impl<A: Actionlike> ActionMap<A> {
+    /// Create a map with no bindings.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self {
+            gamepad_bindings: HashMap::new(),
+            axis_bindings: HashMap::new(),
+            key_bindings: HashMap::new(),
+            mouse_bindings: HashMap::new(),
+        }
+    }
+
     /// Bind a gamepad button to an action.
-    pub fn bind_gamepad(&mut self, action: GameAction, button: GamepadButton) {
+    pub fn bind_gamepad(&mut self, action: A, button: GamepadButton) {
         self.gamepad_bindings
             .entry(action)
             .or_default()
@@ -382,9 +413,12 @@ impl ActionMap {
     }
 
     /// Bind a gamepad axis to an action.
+    ///
+    /// The action presses above `threshold` and releases slightly below it; see
+    /// [`ControllerConfig::axis_release_margin`].
     pub fn bind_axis(
         &mut self,
-        action: GameAction,
+        action: A,
         axis: GamepadAxis,
         direction: AxisDirection,
         threshold: f32,
@@ -396,17 +430,17 @@ impl ActionMap {
     }
 
     /// Bind a keyboard key to an action.
-    pub fn bind_key(&mut self, action: GameAction, key: KeyCode) {
+    pub fn bind_key(&mut self, action: A, key: KeyCode) {
         self.key_bindings.entry(action).or_default().push(key);
     }
 
     /// Bind a mouse button to an action.
-    pub fn bind_mouse(&mut self, action: GameAction, button: MouseButton) {
+    pub fn bind_mouse(&mut self, action: A, button: MouseButton) {
         self.mouse_bindings.entry(action).or_default().push(button);
     }
 
     /// Clear all bindings for an action.
-    pub fn clear_bindings(&mut self, action: GameAction) {
+    pub fn clear_bindings(&mut self, action: A) {
         self.gamepad_bindings.remove(&action);
         self.axis_bindings.remove(&action);
         self.key_bindings.remove(&action);
@@ -414,14 +448,14 @@ impl ActionMap {
     }
 
     /// Clear only gamepad bindings for an action.
-    pub fn clear_gamepad_bindings(&mut self, action: GameAction) {
+    pub fn clear_gamepad_bindings(&mut self, action: A) {
         self.gamepad_bindings.remove(&action);
         self.axis_bindings.remove(&action);
     }
 
     /// Get the primary gamepad button for an action (for icon display).
     #[must_use]
-    pub fn primary_gamepad_button(&self, action: GameAction) -> Option<GamepadButton> {
+    pub fn primary_gamepad_button(&self, action: A) -> Option<GamepadButton> {
         self.gamepad_bindings
             .get(&action)
             .and_then(|buttons| buttons.first().copied())
@@ -455,7 +489,21 @@ pub struct ActionState<A: Actionlike = GameAction> {
     /// 2D composite values (e.g. from a [`VirtualDPad`](crate::virtual_input::VirtualDPad)).
     #[reflect(ignore)]
     dual_axis_values: HashMap<A, Vec2>,
+
+    /// `pressed` as it stood at the end of the previous frame.
+    ///
+    /// Edges are measured against this, so several systems can write the same
+    /// action in one frame without producing spurious presses or releases.
+    #[reflect(ignore)]
+    previously_pressed: HashMap<A, bool>,
+
+    /// Axis bindings currently past their press threshold and not yet released.
+    #[reflect(ignore)]
+    held_axes: HashSet<HeldAxis<A>>,
 }
+
+/// Identifies one axis binding on one gamepad.
+type HeldAxis<A> = (Entity, A, GamepadAxis, AxisDirection);
 
 impl<A: Actionlike> Default for ActionState<A> {
     fn default() -> Self {
@@ -466,6 +514,8 @@ impl<A: Actionlike> Default for ActionState<A> {
             values: HashMap::new(),
             signed_values: HashMap::new(),
             dual_axis_values: HashMap::new(),
+            previously_pressed: HashMap::new(),
+            held_axes: HashSet::new(),
         }
     }
 }
@@ -478,6 +528,9 @@ impl<A: Actionlike> ActionState<A> {
     }
 
     /// Check if an action was just pressed this frame.
+    ///
+    /// An input that goes down and up within one frame sets both this and
+    /// [`ActionState::just_released`], while [`ActionState::pressed`] stays false.
     #[must_use]
     pub fn just_pressed(&self, action: A) -> bool {
         self.just_pressed.get(&action).copied().unwrap_or(false)
@@ -519,8 +572,10 @@ impl<A: Actionlike> ActionState<A> {
             .unwrap_or(Vec2::ZERO)
     }
 
-    /// Reset `just_pressed` and `just_released` flags.
+    /// Start a new frame: reset `just_pressed` and `just_released`, and remember
+    /// what was pressed so new edges can be measured against it.
     pub(crate) fn reset_frame_state(&mut self) {
+        self.previously_pressed.clone_from(&self.pressed);
         self.just_pressed.clear();
         self.just_released.clear();
     }
@@ -533,15 +588,25 @@ impl<A: Actionlike> ActionState<A> {
     }
 
     /// Set an action's pressed state.
+    ///
+    /// The last write in a frame wins, and decides the edges.
     pub(crate) fn set_pressed(&mut self, action: A, pressed: bool) {
-        let was_pressed = self.pressed.get(&action).copied().unwrap_or(false);
+        self.set_pressed_or_tapped(action, pressed, false);
+    }
 
-        if pressed && !was_pressed {
-            self.just_pressed.insert(action, true);
-        } else if !pressed && was_pressed {
-            self.just_released.insert(action, true);
-        }
+    /// Set an action's pressed state, where `tapped` reports a press and a release
+    /// that both happened since the last frame.
+    fn set_pressed_or_tapped(&mut self, action: A, pressed: bool, tapped: bool) {
+        let was_pressed = self
+            .previously_pressed
+            .get(&action)
+            .copied()
+            .unwrap_or(false);
 
+        self.just_pressed
+            .insert(action, tapped || (pressed && !was_pressed));
+        self.just_released
+            .insert(action, tapped || (!pressed && was_pressed));
         self.pressed.insert(action, pressed);
     }
 
@@ -563,198 +628,289 @@ impl<A: Actionlike> ActionState<A> {
     }
 }
 
-/// System to update action states from input.
-pub fn update_action_state(
-    mut state: ResMut<ActionState>,
-    action_map: Res<ActionMap>,
-    keyboard: Res<ButtonInput<KeyCode>>,
-    mouse_buttons: Res<ButtonInput<MouseButton>>,
-    gamepads: Query<&Gamepad>,
-    virtual_axes: Res<VirtualAxisBindings>,
-    virtual_dpads: Res<VirtualDPadBindings>,
-) {
-    // Reset frame state
-    state.reset_frame_state();
-    state.clear_values();
+/// Everything one action's bindings report in a frame, across devices.
+#[derive(Debug, Clone, Copy, Default)]
+struct Reading {
+    /// Some binding is down now.
+    held: bool,
+    /// Some binding was down for the whole frame, so taps on others add nothing.
+    held_throughout: bool,
+    /// Some binding was both pressed and released since the last frame.
+    tapped: bool,
+    /// Largest analog value reported.
+    value: f32,
+}
 
-    // Check all actions
-    for action in GameAction::all() {
-        let mut pressed = false;
-        let mut value = 0.0f32;
+impl Reading {
+    /// Add the state of each bound button.
+    fn add_buttons<T>(&mut self, input: &ButtonInput<T>, buttons: Option<&Vec<T>>)
+    where
+        T: Copy + Eq + Hash + Send + Sync + 'static,
+    {
+        for button in buttons.into_iter().flatten() {
+            let pressed = input.pressed(*button);
+            let just_pressed = input.just_pressed(*button);
 
-        // Check keyboard bindings
-        if let Some(keys) = action_map.key_bindings.get(action) {
-            for key in keys {
-                if keyboard.pressed(*key) {
-                    pressed = true;
-                    value = 1.0;
-                    break;
-                }
+            if pressed {
+                self.held = true;
+                self.held_throughout |= !just_pressed;
+                self.value = 1.0;
             }
+            self.tapped |= just_pressed && (!pressed || input.just_released(*button));
         }
-
-        // Check mouse bindings
-        if !pressed && let Some(buttons) = action_map.mouse_bindings.get(action) {
-            for button in buttons {
-                if mouse_buttons.pressed(*button) {
-                    pressed = true;
-                    value = 1.0;
-                    break;
-                }
-            }
-        }
-
-        // Check gamepad bindings
-        if !pressed {
-            for gamepad in gamepads.iter() {
-                // Check button bindings
-                if let Some(buttons) = action_map.gamepad_bindings.get(action) {
-                    for button_type in buttons {
-                        if gamepad.pressed(*button_type) {
-                            pressed = true;
-                            value = 1.0;
-                            break;
-                        }
-                    }
-                }
-
-                // Check axis bindings
-                if !pressed && let Some(axes) = action_map.axis_bindings.get(action) {
-                    for (axis_type, direction, threshold) in axes {
-                        if let Some(axis_value) = gamepad.get(*axis_type) {
-                            let check_value = match direction {
-                                AxisDirection::Positive => axis_value,
-                                AxisDirection::Negative => -axis_value,
-                            };
-
-                            if check_value > *threshold {
-                                pressed = true;
-                                value = value.max(check_value);
-                            }
-                        }
-                    }
-                }
-
-                if pressed {
-                    break;
-                }
-            }
-        }
-
-        state.set_pressed(*action, pressed);
-        state.set_value(*action, value);
     }
 
-    // Virtual composites layer on top of raw bindings so both remain usable.
-    for (action, axis) in &virtual_axes.axes {
-        let axis_value = axis.value(&keyboard, &gamepads);
-        state.set_signed_value(*action, axis_value);
-        state.set_pressed(*action, axis_value.abs() > 0.0);
+    /// Add another action state's view of an action.
+    fn add_state<A: Actionlike>(&mut self, state: &ActionState<A>, action: A) {
+        let pressed = state.pressed(action);
+        let just_pressed = state.just_pressed(action);
+
+        self.held |= pressed;
+        self.held_throughout |= pressed && !just_pressed;
+        self.tapped |= just_pressed && state.just_released(action);
+        self.value = self.value.max(state.value(action));
     }
 
-    for (action, dpad) in &virtual_dpads.dpads {
-        let vec = dpad.axis_pair(&keyboard, &gamepads);
-        state.set_dual_axis(*action, vec);
-        state.set_signed_value(*action, vec.x);
-        state.set_pressed(*action, vec != Vec2::ZERO);
+    /// Write the combined result.
+    fn apply<A: Actionlike>(self, state: &mut ActionState<A>, action: A) {
+        state.set_pressed_or_tapped(action, self.held, self.tapped && !self.held_throughout);
+        state.set_value(action, self.value);
     }
 }
 
-/// System to update per-player action states from the gamepad each player owns.
-///
-/// A player's state is built only from the gamepad [`ControllerOwnership`] assigns
-/// to them, so one player pressing a button no longer registers for the others.
-/// A player with a [`PlayerActionMap`] override but no assigned gamepad reads
-/// keyboard and mouse instead.
-///
-/// When nothing is assigned this system does nothing, leaving the global
-/// [`ActionState`] to be filled by [`update_action_state`]. When at least one
-/// gamepad is assigned it also rebuilds the global resource as the union of every
-/// player's state, so single-player code keeps reading `Res<ActionState>`.
-///
-/// Must run after [`update_action_state`].
-/// Fill one player's state from their assigned gamepad only.
-fn read_pad_into(state: &mut ActionState, bindings: &ActionMap, gamepad: &Gamepad) {
-    state.reset_frame_state();
-    state.clear_values();
-
-    for action in GameAction::all() {
-        let mut pressed = false;
-        let mut value = 0.0f32;
-
-        if let Some(buttons) = bindings.gamepad_bindings.get(action) {
-            for button in buttons {
-                if gamepad.pressed(*button) {
-                    pressed = true;
-                    value = 1.0;
-                    break;
-                }
-            }
-        }
-
-        if !pressed && let Some(axes) = bindings.axis_bindings.get(action) {
-            for (axis_type, direction, threshold) in axes {
-                if let Some(axis_value) = gamepad.get(*axis_type) {
-                    let check_value = match direction {
-                        AxisDirection::Positive => axis_value,
-                        AxisDirection::Negative => -axis_value,
-                    };
-
-                    if check_value > *threshold {
-                        pressed = true;
-                        value = value.max(check_value);
-                    }
-                }
-            }
-        }
-
-        state.set_pressed(*action, pressed);
-        state.set_value(*action, value);
-    }
-}
-
-/// Fill one player's state from keyboard, mouse, and their virtual composites.
-fn read_keyboard_into(
-    state: &mut ActionState,
-    bindings: &ActionMap,
-    keyboard: &ButtonInput<KeyCode>,
-    mouse_buttons: &ButtonInput<MouseButton>,
-    axes: &HashMap<GameAction, VirtualAxis>,
-    dpads: &HashMap<GameAction, VirtualDPad>,
-    gamepads: &Query<&Gamepad>,
+/// Fill `state` from bindings, reading only the devices given.
+fn read_bindings<A: Actionlike>(
+    state: &mut ActionState<A>,
+    bindings: &ActionMap<A>,
+    keyboard_and_mouse: Option<(&ButtonInput<KeyCode>, &ButtonInput<MouseButton>)>,
+    gamepads: &[(Entity, &Gamepad)],
+    config: &ControllerConfig,
 ) {
     state.reset_frame_state();
     state.clear_values();
 
-    for action in GameAction::all() {
-        let key_pressed = bindings
-            .key_bindings
-            .get(action)
-            .is_some_and(|keys| keys.iter().any(|key| keyboard.pressed(*key)));
-        let pressed = key_pressed
-            || bindings
-                .mouse_bindings
-                .get(action)
-                .is_some_and(|buttons| buttons.iter().any(|button| mouse_buttons.pressed(*button)));
+    // Rebuilt every frame, so an unplugged pad or removed binding cannot stay held.
+    let previously_held = std::mem::take(&mut state.held_axes);
 
-        state.set_pressed(*action, pressed);
-        state.set_value(*action, if pressed { 1.0 } else { 0.0 });
+    for action in A::all() {
+        let mut reading = Reading::default();
+
+        if let Some((keyboard, mouse_buttons)) = keyboard_and_mouse {
+            reading.add_buttons(keyboard, bindings.key_bindings.get(&action));
+            reading.add_buttons(mouse_buttons, bindings.mouse_bindings.get(&action));
+        }
+
+        for (entity, gamepad) in gamepads {
+            reading.add_buttons(gamepad.digital(), bindings.gamepad_bindings.get(&action));
+
+            let axes = bindings.axis_bindings.get(&action);
+            for (axis, direction, threshold) in axes.into_iter().flatten() {
+                let Some(raw) = gamepad.get(*axis) else {
+                    continue;
+                };
+                let value = match direction {
+                    AxisDirection::Positive => raw,
+                    AxisDirection::Negative => -raw,
+                };
+
+                let key = (*entity, action, *axis, *direction);
+                let was_held = previously_held.contains(&key);
+
+                if value > *threshold
+                    || (was_held && value > config.axis_release_threshold(*threshold))
+                {
+                    state.held_axes.insert(key);
+                    reading.held = true;
+                    reading.held_throughout |= was_held;
+                    reading.value = reading.value.max(value);
+                }
+            }
+        }
+
+        reading.apply(state, action);
     }
+}
 
+/// Layer virtual composites on top of raw bindings.
+///
+/// An idle composite leaves an action that a raw binding is holding alone, so both
+/// remain usable.
+fn read_composites<A: Actionlike>(
+    state: &mut ActionState<A>,
+    axes: &HashMap<A, VirtualAxis>,
+    dpads: &HashMap<A, VirtualDPad>,
+    is_pressed: impl Fn(&VirtualButton) -> bool,
+) {
     for (action, axis) in axes {
-        let axis_value = axis.value(keyboard, gamepads);
-        state.set_signed_value(*action, axis_value);
-        state.set_pressed(*action, axis_value.abs() > 0.0);
+        let value = axis.value_with(&is_pressed);
+        if value != 0.0 {
+            state.set_signed_value(*action, value);
+            state.set_pressed(*action, true);
+        }
     }
 
     for (action, dpad) in dpads {
-        let vec = dpad.axis_pair(keyboard, gamepads);
-        state.set_dual_axis(*action, vec);
-        state.set_signed_value(*action, vec.x);
-        state.set_pressed(*action, vec != Vec2::ZERO);
+        let vec = dpad.axis_pair_with(&is_pressed);
+        if vec != Vec2::ZERO {
+            state.set_dual_axis(*action, vec);
+            state.set_signed_value(*action, vec.x);
+            state.set_pressed(*action, true);
+        }
     }
 }
 
+/// System to update action states from input.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy system signature; params are all distinct resources"
+)]
+pub fn update_action_state(
+    mut state: ResMut<ActionState>,
+    action_map: Res<ActionMap>,
+    config: Res<ControllerConfig>,
+    keyboard: Res<ButtonInput<KeyCode>>,
+    mouse_buttons: Res<ButtonInput<MouseButton>>,
+    gamepads: Query<(Entity, &Gamepad)>,
+    all_gamepads: Query<&Gamepad>,
+    virtual_axes: Res<VirtualAxisBindings>,
+    virtual_dpads: Res<VirtualDPadBindings>,
+) {
+    let pads: Vec<_> = gamepads.iter().collect();
+    read_bindings(
+        &mut state,
+        &action_map,
+        Some((&keyboard, &mouse_buttons)),
+        &pads,
+        &config,
+    );
+    read_composites(
+        &mut state,
+        &virtual_axes.axes,
+        &virtual_dpads.dpads,
+        |button| button.is_pressed(&keyboard, &all_gamepads),
+    );
+}
+
+/// [`update_action_state`] for a custom action type. Added by [`ActionlikePlugin`].
+///
+/// Virtual composites are only available for [`GameAction`].
+pub fn update_custom_action_state<A: Actionlike>(
+    mut state: ResMut<ActionState<A>>,
+    action_map: Res<ActionMap<A>>,
+    config: Res<ControllerConfig>,
+    keyboard: Res<ButtonInput<KeyCode>>,
+    mouse_buttons: Res<ButtonInput<MouseButton>>,
+    gamepads: Query<(Entity, &Gamepad)>,
+) {
+    let pads: Vec<_> = gamepads.iter().collect();
+    read_bindings(
+        &mut state,
+        &action_map,
+        Some((&keyboard, &mouse_buttons)),
+        &pads,
+        &config,
+    );
+}
+
+/// The devices one player is read from this frame.
+struct PlayerSources<'a> {
+    player: PlayerId,
+    gamepad: Option<(Entity, &'a Gamepad)>,
+    keyboard: bool,
+}
+
+/// Work out which players to read, and from which devices.
+fn player_sources<'a, A: Actionlike>(
+    gamepads: &'a Query<(Entity, &Gamepad)>,
+    ownership: &ControllerOwnership,
+    maps: &PlayerActionMap<A>,
+    devices: &PlayerDeviceSettings,
+) -> Vec<PlayerSources<'a>> {
+    let owned: HashMap<PlayerId, (Entity, &Gamepad)> = gamepads
+        .iter()
+        .filter_map(|(entity, gamepad)| {
+            ownership
+                .get_owner(entity)
+                .map(|player| (player, (entity, gamepad)))
+        })
+        .collect();
+
+    let mut players: Vec<PlayerId> = (0..4).map(PlayerId::new).collect();
+    players.extend(owned.keys().filter(|player| player.id() >= 4));
+
+    players
+        .into_iter()
+        .filter_map(|player| {
+            let pad = owned.get(&player).copied();
+            let (gamepad, keyboard) = match devices.get(player) {
+                PlayerDevices::Auto => (pad, pad.is_none() && maps.contains(player)),
+                PlayerDevices::Gamepad => (pad, false),
+                PlayerDevices::Keyboard => (None, true),
+                PlayerDevices::Both => (pad, true),
+            };
+
+            (gamepad.is_some() || keyboard).then_some(PlayerSources {
+                player,
+                gamepad,
+                keyboard,
+            })
+        })
+        .collect()
+}
+
+/// Rebuild the global state as the union of every player's state.
+///
+/// With no gamepad assigned the global state also keeps what it read itself, so
+/// giving players their own keys does not take the global bindings away.
+fn merge_players_into_global<A: Actionlike>(
+    global: &mut ActionState<A>,
+    players: &PlayerActionState<A>,
+    any_pad_assigned: bool,
+) {
+    let own = (!any_pad_assigned).then(|| global.clone());
+    let states: Vec<&ActionState<A>> = players
+        .players()
+        .filter_map(|player| players.get(player))
+        .chain(own.as_ref())
+        .collect();
+
+    for action in A::all() {
+        let mut reading = Reading::default();
+        for state in &states {
+            reading.add_state(state, action);
+        }
+
+        let signed = states
+            .iter()
+            .map(|state| state.signed_value(action))
+            .fold(0.0f32, |acc, v| if v.abs() > acc.abs() { v } else { acc });
+        let dual = states
+            .iter()
+            .map(|state| state.dual_axis(action))
+            .find(|vec| *vec != Vec2::ZERO)
+            .unwrap_or(Vec2::ZERO);
+
+        reading.apply(global, action);
+        global.set_signed_value(action, signed);
+        global.set_dual_axis(action, dual);
+    }
+}
+
+/// System to update per-player action states from the devices each player uses.
+///
+/// By default a player's state is built only from the gamepad [`ControllerOwnership`]
+/// assigns to them, so one player pressing a button no longer registers for the
+/// others. A player with a [`PlayerActionMap`] override but no assigned gamepad reads
+/// keyboard and mouse instead, whether or not anyone else has a gamepad.
+/// [`PlayerDeviceSettings`] changes which devices a player is read from.
+///
+/// When there is no player to read, this system leaves the global [`ActionState`] to
+/// [`update_action_state`]. Otherwise it also rebuilds the global resource as the
+/// union of every player's state, so single-player code keeps reading
+/// `Res<ActionState>`. While no gamepad is assigned, that union includes the global
+/// bindings.
+///
+/// Must run after [`update_action_state`].
 #[expect(
     clippy::too_many_arguments,
     reason = "Bevy system signature; params are all distinct resources"
@@ -764,6 +920,8 @@ pub fn update_player_action_state(
     mut global: ResMut<ActionState>,
     player_maps: Res<PlayerActionMap>,
     action_map: Res<ActionMap>,
+    devices: Res<PlayerDeviceSettings>,
+    config: Res<ControllerConfig>,
     ownership: Res<ControllerOwnership>,
     keyboard: Res<ButtonInput<KeyCode>>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
@@ -774,69 +932,169 @@ pub fn update_player_action_state(
     player_dpads: Res<PlayerVirtualDPadBindings>,
     all_gamepads: Query<&Gamepad>,
 ) {
-    let owned: Vec<(PlayerId, &Gamepad)> = gamepads
-        .iter()
-        .filter_map(|(entity, gamepad)| ownership.get_owner(entity).map(|player| (player, gamepad)))
-        .collect();
-
-    if owned.is_empty() {
-        players.clear();
+    let sources = player_sources(&gamepads, &ownership, &player_maps, &devices);
+    players.retain(|player| sources.iter().any(|source| source.player == player));
+    if sources.is_empty() {
         return;
     }
 
-    // Players with an assigned pad read only that pad.
-    for (player, gamepad) in &owned {
-        let bindings = player_maps.get(*player).unwrap_or(&action_map);
-        read_pad_into(players.entry(*player), bindings, gamepad);
+    for source in &sources {
+        let player = source.player;
+        let state = players.entry(player);
+        read_bindings(
+            state,
+            player_maps.get(player).unwrap_or(&action_map),
+            source.keyboard.then_some((&*keyboard, &*mouse_buttons)),
+            source.gamepad.as_slice(),
+            &config,
+        );
+
+        if source.keyboard {
+            read_composites(
+                state,
+                player_axes.axes_for(player, &virtual_axes),
+                player_dpads.dpads_for(player, &virtual_dpads),
+                |button| match source.gamepad {
+                    Some((_, gamepad)) => button.is_pressed_on(&keyboard, gamepad),
+                    None => button.is_pressed(&keyboard, &all_gamepads),
+                },
+            );
+        }
     }
 
-    // Players with binding overrides but no pad fall back to keyboard and mouse.
-    let pad_owners: Vec<PlayerId> = owned.iter().map(|(player, _)| *player).collect();
-    for player in [0u8, 1, 2, 3].map(PlayerId::new) {
-        if pad_owners.contains(&player) {
-            continue;
-        }
-        let Some(bindings) = player_maps.get(player) else {
-            continue;
-        };
+    let any_pad_assigned = gamepads
+        .iter()
+        .any(|(entity, _)| ownership.is_assigned(entity));
+    merge_players_into_global(&mut global, &players, any_pad_assigned);
+}
 
-        read_keyboard_into(
-            players.entry(player),
-            bindings,
-            &keyboard,
-            &mouse_buttons,
-            player_axes.axes_for(player, &virtual_axes),
-            player_dpads.dpads_for(player, &virtual_dpads),
-            &all_gamepads,
+/// [`update_player_action_state`] for a custom action type. Added by [`ActionlikePlugin`].
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy system signature; params are all distinct resources"
+)]
+pub fn update_custom_player_action_state<A: Actionlike>(
+    mut players: ResMut<PlayerActionState<A>>,
+    mut global: ResMut<ActionState<A>>,
+    player_maps: Res<PlayerActionMap<A>>,
+    action_map: Res<ActionMap<A>>,
+    devices: Res<PlayerDeviceSettings>,
+    config: Res<ControllerConfig>,
+    ownership: Res<ControllerOwnership>,
+    keyboard: Res<ButtonInput<KeyCode>>,
+    mouse_buttons: Res<ButtonInput<MouseButton>>,
+    gamepads: Query<(Entity, &Gamepad)>,
+) {
+    let sources = player_sources(&gamepads, &ownership, &player_maps, &devices);
+    players.retain(|player| sources.iter().any(|source| source.player == player));
+    if sources.is_empty() {
+        return;
+    }
+
+    for source in &sources {
+        read_bindings(
+            players.entry(source.player),
+            player_maps.get(source.player).unwrap_or(&action_map),
+            source.keyboard.then_some((&*keyboard, &*mouse_buttons)),
+            source.gamepad.as_slice(),
+            &config,
         );
     }
 
-    // Rebuild the global resource as the union of every player's state.
-    let states: Vec<ActionState> = players
-        .players()
-        .filter_map(|player| players.get(player).cloned())
-        .collect();
+    let any_pad_assigned = gamepads
+        .iter()
+        .any(|(entity, _)| ownership.is_assigned(entity));
+    merge_players_into_global(&mut global, &players, any_pad_assigned);
+}
 
-    for action in GameAction::all() {
-        let pressed = states.iter().any(|state| state.pressed(*action));
-        let value = states
-            .iter()
-            .map(|state| state.value(*action))
-            .fold(0.0f32, f32::max);
-        let signed = states
-            .iter()
-            .map(|state| state.signed_value(*action))
-            .fold(0.0f32, |acc, v| if v.abs() > acc.abs() { v } else { acc });
-        let dual = states
-            .iter()
-            .map(|state| state.dual_axis(*action))
-            .find(|vec| *vec != Vec2::ZERO)
-            .unwrap_or(Vec2::ZERO);
+/// Reads input for a custom [`Actionlike`] type.
+///
+/// Add it next to [`ControllerPlugin`](crate::plugin::ControllerPlugin), once per action
+/// type. It fills [`ActionState<A>`] and [`PlayerActionState<A>`] from [`ActionMap<A>`]
+/// and [`PlayerActionMap<A>`], which start from [`Actionlike::default_bindings`].
+///
+/// [`GameAction`] is already handled by `ControllerPlugin`, so adding this for it does
+/// nothing.
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use bevy_archie::prelude::*;
+///
+/// #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Reflect)]
+/// enum Attack {
+///     LightPunch,
+///     HeavyPunch,
+/// }
+///
+/// impl Actionlike for Attack {
+///     fn all() -> Vec<Self> {
+///         vec![Self::LightPunch, Self::HeavyPunch]
+///     }
+///
+///     fn display_name(&self) -> &'static str {
+///         match self {
+///             Self::LightPunch => "Light Punch",
+///             Self::HeavyPunch => "Heavy Punch",
+///         }
+///     }
+///
+///     fn default_bindings() -> ActionMap<Self> {
+///         let mut map = ActionMap::empty();
+///         map.bind_gamepad(Self::LightPunch, GamepadButton::West);
+///         map.bind_key(Self::HeavyPunch, KeyCode::KeyI);
+///         map
+///     }
+/// }
+///
+/// fn punch(attacks: Res<ActionState<Attack>>) {
+///     if attacks.just_pressed(Attack::LightPunch) {
+///         println!("jab");
+///     }
+/// }
+///
+/// App::new()
+///     .add_plugins((DefaultPlugins, ControllerPlugin::default()))
+///     .add_plugins(ActionlikePlugin::<Attack>::default())
+///     .add_systems(Update, punch)
+///     .run();
+/// ```
+pub struct ActionlikePlugin<A: Actionlike>(PhantomData<fn() -> A>);
 
-        global.set_pressed(*action, pressed);
-        global.set_value(*action, value);
-        global.set_signed_value(*action, signed);
-        global.set_dual_axis(*action, dual);
+impl<A: Actionlike> Default for ActionlikePlugin<A> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
+
+impl<A: Actionlike> Plugin for ActionlikePlugin<A> {
+    fn build(&self, app: &mut App) {
+        if TypeId::of::<A>() == TypeId::of::<GameAction>() {
+            return;
+        }
+
+        crate::plugin::configure_system_sets(app);
+
+        if !app.world().contains_resource::<ActionMap<A>>() {
+            app.insert_resource(A::default_bindings());
+        }
+        if !app.world().contains_resource::<PlayerActionMap<A>>() {
+            app.insert_resource(PlayerActionMap::<A>::empty());
+        }
+
+        app.init_resource::<ActionState<A>>()
+            .init_resource::<PlayerActionState<A>>()
+            .init_resource::<ControllerConfig>()
+            .init_resource::<ControllerOwnership>()
+            .init_resource::<PlayerDeviceSettings>()
+            .add_systems(
+                PreUpdate,
+                (
+                    update_custom_action_state::<A>,
+                    update_custom_player_action_state::<A>,
+                )
+                    .chain()
+                    .in_set(ControllerSystemSet::Actions),
+            );
     }
 }
 
@@ -853,7 +1111,9 @@ pub(crate) fn register_action_types(app: &mut App) {
 pub(crate) fn add_action_systems(app: &mut App) {
     app.add_systems(
         PreUpdate,
-        (update_action_state, update_player_action_state).chain(),
+        (update_action_state, update_player_action_state)
+            .chain()
+            .in_set(ControllerSystemSet::Actions),
     );
 }
 
@@ -1098,6 +1358,8 @@ mod tests {
             .init_resource::<ActionMap>()
             .init_resource::<PlayerActionState>()
             .init_resource::<PlayerActionMap>()
+            .init_resource::<PlayerDeviceSettings>()
+            .init_resource::<ControllerConfig>()
             .init_resource::<ControllerOwnership>()
             .init_resource::<VirtualAxisBindings>()
             .init_resource::<VirtualDPadBindings>()
@@ -1149,6 +1411,8 @@ mod tests {
             .init_resource::<ActionMap>()
             .init_resource::<PlayerActionState>()
             .init_resource::<PlayerActionMap>()
+            .init_resource::<PlayerDeviceSettings>()
+            .init_resource::<ControllerConfig>()
             .init_resource::<ControllerOwnership>()
             .init_resource::<VirtualAxisBindings>()
             .init_resource::<VirtualDPadBindings>()
@@ -1173,6 +1437,8 @@ mod tests {
             .init_resource::<ActionMap>()
             .init_resource::<PlayerActionState>()
             .init_resource::<PlayerActionMap>()
+            .init_resource::<PlayerDeviceSettings>()
+            .init_resource::<ControllerConfig>()
             .init_resource::<ControllerOwnership>()
             .init_resource::<VirtualAxisBindings>()
             .init_resource::<VirtualDPadBindings>()

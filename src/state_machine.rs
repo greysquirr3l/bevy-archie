@@ -402,7 +402,7 @@ where
                 // queueing here means the transition applies in the same frame.
                 process_state_machine::<S, A>
                     .in_set(StateMachineSet::ProcessInput)
-                    .after(crate::actions::update_action_state)
+                    .after(crate::plugin::ControllerSystemSet::Actions)
                     .run_if(resource_exists::<InputStateMachine<S, A>>),
             );
     }

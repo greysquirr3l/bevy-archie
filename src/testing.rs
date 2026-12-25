@@ -295,6 +295,7 @@ impl Plugin for MockInputPlugin {
                 PreUpdate,
                 sync_mock_input_to_bevy
                     .after(InputSystems)
+                    .before(ControllerSystemSet::Detection)
                     .before(ControllerSystemSet::Actions),
             );
     }
@@ -314,6 +315,24 @@ fn sync_mock_input_to_bevy(
     mut mouse_scroll: ResMut<AccumulatedMouseScroll>,
     mut gamepads: Query<&mut Gamepad>,
 ) {
+    // Mouse motion and scroll
+    mouse_motion.delta += mock.mouse_delta;
+    mouse_scroll.delta += mock.scroll_delta;
+
+    // Gamepad axes
+    for mut gamepad in &mut gamepads {
+        for axis in GamepadAxis::all() {
+            let value = mock.get_axis(axis);
+            gamepad.analog_mut().set(axis, value);
+        }
+    }
+
+    // Presses and releases stay listed until `clear_just_states`. Forward them only when
+    // the mock was touched, or a press and release left there would repeat every frame.
+    if !mock.is_changed() {
+        return;
+    }
+
     // Sync keyboard
     for key in &mock.just_pressed_keys {
         keyboard.press(*key);
@@ -330,22 +349,13 @@ fn sync_mock_input_to_bevy(
         mouse_buttons.release(*button);
     }
 
-    // Sync mouse motion and scroll
-    mouse_motion.delta += mock.mouse_delta;
-    mouse_scroll.delta += mock.scroll_delta;
-
-    // Sync gamepad buttons and axes
+    // Sync gamepad buttons
     for mut gamepad in &mut gamepads {
         for button in &mock.just_pressed_gamepad_buttons {
             gamepad.digital_mut().press(*button);
         }
         for button in &mock.just_released_gamepad_buttons {
             gamepad.digital_mut().release(*button);
-        }
-
-        for axis in GamepadAxis::all() {
-            let value = mock.get_axis(axis);
-            gamepad.analog_mut().set(axis, value);
         }
     }
 }

@@ -5,6 +5,8 @@
 
 use bevy::prelude::*;
 
+use crate::plugin::ControllerSystemSet;
+
 /// The type of input device currently being used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Reflect)]
 pub enum InputDevice {
@@ -269,7 +271,9 @@ pub(crate) fn register_detection_types(app: &mut App) {
 pub(crate) fn add_detection_systems(app: &mut App) {
     app.add_systems(
         PreUpdate,
-        (track_gamepad_connections, detect_input_device).chain(),
+        (track_gamepad_connections, detect_input_device)
+            .chain()
+            .in_set(ControllerSystemSet::Detection),
     );
 }
 

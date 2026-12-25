@@ -235,6 +235,45 @@ fn setup_actions(mut action_map: ResMut<ActionMap>) {
 The default `ActionMap` already binds the face buttons, shoulder buttons, D-pad, and both
 analog sticks, so rebinding is only needed when you want to deviate from the defaults.
 
+### Custom actions
+
+Implement `Actionlike` for your own enum and add `ActionlikePlugin` to have it read from an
+`ActionMap` of its own:
+
+```rust
+use bevy::prelude::*;
+use bevy_archie::prelude::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Reflect)]
+enum Attack {
+    Light,
+    Heavy,
+}
+
+impl Actionlike for Attack {
+    fn all() -> Vec<Self> {
+        vec![Self::Light, Self::Heavy]
+    }
+
+    fn display_name(&self) -> &'static str {
+        match self {
+            Self::Light => "Light",
+            Self::Heavy => "Heavy",
+        }
+    }
+
+    fn default_bindings() -> ActionMap<Self> {
+        let mut map = ActionMap::empty();
+        map.bind_gamepad(Self::Light, GamepadButton::West);
+        map.bind_gamepad(Self::Heavy, GamepadButton::North);
+        map
+    }
+}
+
+// app.add_plugins(ActionlikePlugin::<Attack>::default());
+// Then read Res<ActionState<Attack>> or Res<PlayerActionState<Attack>>.
+```
+
 ## Controller Icons
 
 **Note**: bevy-archie is asset-agnostic. You must provide your own icon assets or use a compatible icon pack like:

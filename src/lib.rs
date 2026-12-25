@@ -88,7 +88,9 @@ pub mod prelude {
     //! Convenient imports for common use cases.
 
     pub use crate::action_modifiers::{ActionModifier, ModifiedActionEvent, ModifierConfig};
-    pub use crate::actions::{ActionMap, ActionState, Actionlike, GameAction, InputBinding};
+    pub use crate::actions::{
+        ActionMap, ActionState, Actionlike, ActionlikePlugin, GameAction, InputBinding,
+    };
     pub use crate::chords::{
         ButtonChord, ChordBinding, ChordBindings, ChordStrategy, ClashStrategy, ModifierKey,
         PlayerChordBindings,
@@ -106,7 +108,8 @@ pub mod prelude {
         Combo, ComboDetected, ComboRegistry, InputBuffer, PlayerInputBuffers,
     };
     pub use crate::multiplayer::{
-        ControllerOwnership, Player, PlayerActionMap, PlayerActionState, PlayerId,
+        ControllerOwnership, Player, PlayerActionMap, PlayerActionState, PlayerDeviceSettings,
+        PlayerDevices, PlayerId,
     };
     pub use crate::networking::{ActionDiff, ActionDiffBuffer, NetworkedInput};
     pub use crate::plugin::ControllerPlugin;

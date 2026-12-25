@@ -150,8 +150,14 @@ pub fn detect_action_modifiers(
     for action in GameAction::all() {
         let action = *action;
 
+        // Let go and pressed again since the last frame: the release belongs to the
+        // earlier press, so record the new press after it.
+        let pressed_again = action_state.pressed(action)
+            && action_state.just_pressed(action)
+            && action_state.just_released(action);
+
         // Handle newly pressed actions
-        if action_state.just_pressed(action) {
+        if action_state.just_pressed(action) && !pressed_again {
             modifier_state.held_actions.push((action, current_time));
         }
 
@@ -179,6 +185,10 @@ pub fn detect_action_modifiers(
 
             // Remove from held actions
             modifier_state.held_actions.retain(|(a, _)| *a != action);
+        }
+
+        if pressed_again {
+            modifier_state.held_actions.push((action, current_time));
         }
     }
 

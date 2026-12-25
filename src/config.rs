@@ -23,6 +23,10 @@ pub enum ControllerLayout {
     Stadia,
     /// Generic layout for unrecognized controllers
     Generic,
+    /// Arcade-style pad: six attack buttons in two rows of three (HORI Fighting Commander)
+    Arcade,
+    /// Six-button Mega Drive/Genesis pad: two rows of three, A/B/C and X/Y/Z (8BitDo M30)
+    Genesis,
 }
 
 impl ControllerLayout {
@@ -30,6 +34,15 @@ impl ControllerLayout {
     #[must_use]
     pub fn from_name(name: &str) -> Self {
         let name_lower = name.to_lowercase();
+
+        // Pads without a face button diamond. These come first because their names
+        // often mention the console they are made for.
+        if name_lower.contains("fighting commander") {
+            return Self::Arcade;
+        }
+        if name_lower.contains("8bitdo") && name_lower.contains("m30") {
+            return Self::Genesis;
+        }
 
         // Xbox controllers
         if name_lower.contains("xbox") || name_lower.contains("microsoft") {
@@ -182,6 +195,15 @@ pub struct ControllerConfig {
     /// Values below this threshold are ignored.
     pub deadzone: f32,
 
+    /// How far below its press threshold an axis binding must fall before the action
+    /// releases. Keeps a stick resting near the threshold from pressing repeatedly.
+    ///
+    /// With the default of 0.15, a binding that presses at 0.5 releases at 0.35. The
+    /// release point is never below half the press threshold. Set to 0.0 to press and
+    /// release at the same point.
+    #[serde(default = "default_axis_release_margin")]
+    pub axis_release_margin: f32,
+
     /// Minimum configurable deadzone.
     pub min_deadzone: f32,
 
@@ -244,10 +266,17 @@ pub struct ControllerConfig {
     pub repeat_rate: f32,
 }
 
+/// Default for [`ControllerConfig::axis_release_margin`], also used for files saved
+/// before the field existed.
+const fn default_axis_release_margin() -> f32 {
+    0.15
+}
+
 impl Default for ControllerConfig {
     fn default() -> Self {
         Self {
             deadzone: 0.15,
+            axis_release_margin: default_axis_release_margin(),
             min_deadzone: 0.05,
             max_deadzone: 0.5,
             left_stick_sensitivity: 1.0,
@@ -276,6 +305,13 @@ impl ControllerConfig {
     #[must_use]
     pub fn effective_deadzone(&self) -> f32 {
         self.deadzone.clamp(self.min_deadzone, self.max_deadzone)
+    }
+
+    /// Get the value an axis binding must fall to before it releases, given the
+    /// threshold that presses it.
+    #[must_use]
+    pub fn axis_release_threshold(&self, press_threshold: f32) -> f32 {
+        (press_threshold - self.axis_release_margin.max(0.0)).max(press_threshold * 0.5)
     }
 
     /// Get the effective left stick sensitivity value clamped to valid range.
@@ -581,6 +617,41 @@ mod tests {
             ControllerLayout::from_name("Amazon Game Controller"),
             ControllerLayout::Xbox
         );
+    }
+
+    #[test]
+    fn test_controller_layout_from_name_non_diamond_pads() {
+        assert_eq!(
+            ControllerLayout::from_name("HORI Fighting Commander for PlayStation 5"),
+            ControllerLayout::Arcade
+        );
+        assert_eq!(
+            ControllerLayout::from_name("8BitDo M30 gamepad"),
+            ControllerLayout::Genesis
+        );
+    }
+
+    #[test]
+    fn test_axis_release_threshold() {
+        let mut config = ControllerConfig::default();
+        assert!((config.axis_release_threshold(0.5) - 0.35).abs() < 1e-6);
+        // Never so low that a slightly off-centre stick stays held.
+        assert!((config.axis_release_threshold(0.1) - 0.05).abs() < 1e-6);
+
+        config.axis_release_margin = 0.0;
+        assert!((config.axis_release_threshold(0.5) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_config_saved_without_axis_release_margin_still_loads() -> serde_json::Result<()> {
+        let mut json = serde_json::to_value(ControllerConfig::default())?;
+        if let Some(fields) = json.as_object_mut() {
+            fields.remove("axis_release_margin");
+        }
+
+        let config: ControllerConfig = serde_json::from_value(json)?;
+        assert!((config.axis_release_margin - 0.15).abs() < 1e-6);
+        Ok(())
     }
 
     #[test]
