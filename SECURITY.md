@@ -6,6 +6,7 @@ We release patches for security vulnerabilities. Currently supported versions:
 
 | Version | Supported          |
 | ------- | ------------------ |
+| 0.7.x   | :white_check_mark: |
 | 0.6.x   | :white_check_mark: |
 | 0.5.x   | :white_check_mark: |
 | 0.4.x   | :white_check_mark: |
@@ -56,6 +57,8 @@ This library processes controller input from hardware devices. While the library
   verify. A peer that can write to your input stream can drive any action in your game
 * `ActionDiffBuffer` is bounded by `max_size` so a local peer cannot grow it without limit, but
   `NetworkedInput::receive_diffs` accepts an unbounded iterator — bound it before calling
+* Controller names and USB vendor/product IDs are reported by the device and can be spoofed. Use
+  `DetectedController` to choose layouts and profiles, not to decide whether to trust a device
 * The `testing` module (`MockInput`, `MockInputPlugin`) injects synthetic input that bypasses
   hardware entirely. Do not register `MockInputPlugin` in a shipping build: any code path that can
   reach it can drive player actions without a physical controller
@@ -76,8 +79,8 @@ This project depends on:
 * dirs - For platform-specific directory paths
 
 The `dirs` dependency is used only by the deprecated `ControllerConfig` JSON helpers
-(`load_from_file`, `save_to_file`, and their defaults), which are removed in `0.6.0`. New code
-should use Bevy's `SettingsPlugin` instead — see the
+(`load_from_file`, `save_to_file`, and their defaults), which will be removed in a future release.
+New code should use Bevy's `SettingsPlugin` instead — see the
 [migration recipe](docs/dev/0.4_TO_0.5_MIGRATION.md#controller-config-persistence--bevy-settingsplugin).
 
 We monitor our dependencies for security advisories through:

@@ -6,7 +6,7 @@ bevy\_archie follows [Semantic Versioning](https://semver.org/) and maintains co
 
 | Branch      | Bevy Version | Status             | Crate Version |
 | ----------- | ------------ | ------------------ | ------------- |
-| `main`      | 0.20.x       | Active Development | 0.6.x         |
+| `main`      | 0.20.x       | Active Development | 0.7.x         |
 | `bevy-0.19` | 0.19.x       | Maintenance mirror | 0.3.x         |
 | `bevy-0.18` | 0.18.x       | Maintenance mirror | 0.2.x         |
 
@@ -14,7 +14,7 @@ bevy\_archie follows [Semantic Versioning](https://semver.org/) and maintains co
 
 Bevy 0.17 support (crate `0.1.x`) is end-of-life. The `bevy-0.17` branch has been retired; the final 0.1.x releases remain on [crates.io](https://crates.io/crates/bevy_archie/versions) for existing consumers.
 
-- New development should target Bevy 0.20 (`main`, crate `0.6.x`)
+- New development should target Bevy 0.20 (`main`, crate `0.7.x`)
 - Bevy 0.19 maintenance-only patches target `bevy-0.19` (crate `0.3.x`)
 - Bevy 0.18 maintenance-only patches target `bevy-0.18` (crate `0.2.x`)
 
@@ -29,19 +29,30 @@ Bevy 0.17 support (crate `0.1.x`) is end-of-life. The `bevy-0.17` branch has bee
 
 | bevy\_archie | Bevy   | Rust    | Notes          |
 | ------------ | ------ | ------- | -------------- |
-| 0.6.x        | 0.20.x | 1.97.1+ | Current stable |
+| 0.7.x        | 0.20.x | 1.97.1+ | Current stable |
+| 0.6.x        | 0.20.x | 1.97.1+ | Maintenance    |
 | 0.5.x        | 0.20.x | 1.97.1+ | Maintenance    |
 | 0.3.x        | 0.19.x | 1.96+   | Maintenance    |
 | 0.2.x        | 0.18.x | 1.95+   | Maintenance    |
 
 ## Upgrade Path
 
+### From bevy\_archie 0.6.x to 0.7.x (Bevy 0.20)
+
+Key changes in 0.7.x:
+
+- `ControllerLayout` gains `Arcade` and `Genesis`, and `ControllerConfig` gains
+  `axis_release_margin`
+- Input is seen in the frame it arrives, and presses shorter than a frame are reported
+- `ActionMap` and `PlayerActionMap` are generic over the action type
+- See the [0.6 → 0.7 migration guide](docs/dev/0.6_TO_0.7_MIGRATION.md) for the full recipe
+
 ### From bevy\_archie 0.4.x to 0.5.x (Bevy 0.20)
 
 Key changes in 0.5.x:
 
 - `ControllerConfig` is now a Bevy `SettingsGroup` and is persisted with `SettingsPlugin`. The
-  crate's own JSON helpers are deprecated and are removed in 0.6.0
+  crate's own JSON helpers are deprecated and will be removed in a future release
 - The virtual keyboard buffer and cursor are now grapheme-cluster aware instead of byte-indexed
 - See the [0.4 → 0.5 migration guide](docs/dev/0.4_TO_0.5_MIGRATION.md) for the full recipe
 
@@ -108,7 +119,7 @@ Users can select their Bevy version in `Cargo.toml`:
 ```toml
 # For Bevy 0.20
 [dependencies]
-bevy_archie = "0.5"
+bevy_archie = "0.7"
 
 # For Bevy 0.19
 [dependencies]
