@@ -835,11 +835,9 @@ fn player_sources<'a, A: Actionlike>(
         })
         .collect();
 
-    let mut players: Vec<PlayerId> = (0..4).map(PlayerId::new).collect();
-    players.extend(owned.keys().filter(|player| player.id() >= 4));
-
-    players
-        .into_iter()
+    (0..4)
+        .map(PlayerId::new)
+        .chain(owned.keys().copied().filter(|player| player.id() >= 4))
         .filter_map(|player| {
             let pad = owned.get(&player).copied();
             let (gamepad, keyboard) = match devices.get(player) {
