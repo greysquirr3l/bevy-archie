@@ -37,6 +37,16 @@ Bevy 0.17 support (crate `0.1.x`) is end-of-life. The `bevy-0.17` branch has bee
 
 ## Upgrade Path
 
+### From bevy\_archie 0.7.0 to 0.7.1 (Bevy 0.20)
+
+No code changes are needed to compile, but some behaviour changes:
+
+- Combos match in the order they are written. If you reversed your sequences to make them work in
+  0.7.0 or earlier, turn them back around
+- `ControllerConfig::current_layout` follows the gamepad in use. Set `forced_layout` to keep one
+- Combos, long presses, and touchpad swipes are reported once instead of repeating
+- See the [changelog](CHANGELOG.md) for the full list
+
 ### From bevy\_archie 0.6.x to 0.7.x (Bevy 0.20)
 
 Key changes in 0.7.x:

@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Fixes from an audit of 0.7.0, and corrects README claims that did not match the code.
+## [0.7.1] - 2026-12-25
+
+Fixes from an audit of 0.7.0, and corrects README claims that did not match the code. **If you use
+combos, read the first item below before upgrading.**
 
 ### Changed
 
@@ -42,6 +45,17 @@ Fixes from an audit of 0.7.0, and corrects README claims that did not match the 
 - **Virtual axes and D-pads** respond to mouse buttons
 - `apply_deadzone_2d` returns zero, not NaN, for a centred stick with no deadzone
 - `StateMachinePlugin` sends one event per frame, for the transition that takes effect
+
+### Documentation
+
+- The README no longer describes features that are not implemented: reading motion and touchpad
+  hardware, DualSense HID support, connected input recording and playback, and rollback
+- The controller support table is corrected for the M30, SN30 Pro, Stadia, and HORI pads, and notes
+  that rumble does not work on macOS or the web
+
+### Dependencies
+
+- Bevy's `serialize` feature is now enabled, so `SavedBindings` can save gamepad buttons
 
 ## [0.7.0] - 2026-12-24
 
@@ -657,6 +671,7 @@ When contributing, please:
 
 ---
 
+[0.7.1]: https://github.com/greysquirr3l/bevy-archie/compare/v0.7.0..v0.7.1
 [0.7.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.6.0..v0.7.0
 [0.6.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.5.0..v0.6.0
 [0.5.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.4.1..v0.5.0
