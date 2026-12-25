@@ -12,11 +12,16 @@ This page is a concise map of core public concepts. For full API details, use do
 2. `Actions`
 3. `UI`
 
+`Detection` and `Actions` run in `PreUpdate`, after Bevy's `InputSystems`.
+
 ## Core Resources and Types
 
 - `InputDeviceState` - active device and gamepad context
 - `ActionState` - action pressed/just_pressed/just_released/value queries
 - `ActionMap` - binding map for gamepad/keyboard/mouse
+- `ActionlikePlugin<A>` - reads a custom action type from `ActionMap<A>`
+- `PlayerActionState` / `PlayerActionMap` - per-player state and bindings
+- `PlayerDeviceSettings` - which devices each player is read from
 - `ControllerConfig` - deadzone, sensitivity, inversion, layout settings
 
 ## Action Enum

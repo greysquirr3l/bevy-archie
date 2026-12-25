@@ -84,9 +84,9 @@ impl ControllerModel {
             Self::SwitchPro | Self::SwitchJoyCon | Self::Switch2Pro | Self::Switch2GC => {
                 ControllerLayout::Nintendo
             }
-            Self::EightBitDoM30 => ControllerLayout::Nintendo, // Genesis/MD layout similar to Nintendo
+            Self::EightBitDoM30 => ControllerLayout::Genesis,
             Self::EightBitDoSN30Pro => ControllerLayout::Nintendo, // SNES-style
-            Self::HoriFightingCommander => ControllerLayout::PlayStation,
+            Self::HoriFightingCommander => ControllerLayout::Arcade,
             Self::Steam | Self::Stadia | Self::Generic => ControllerLayout::Xbox,
         }
     }
@@ -132,9 +132,9 @@ impl ControllerModel {
 pub struct DetectedController {
     /// The detected model.
     pub model: ControllerModel,
-    /// Vendor ID.
+    /// USB vendor ID, or 0 if the platform did not report one.
     pub vendor_id: u16,
-    /// Product ID.
+    /// USB product ID, or 0 if the platform did not report one.
     pub product_id: u16,
 }
 
@@ -309,53 +309,57 @@ pub struct ControllerDetected {
     pub model: ControllerModel,
 }
 
+/// Guess the controller model from the name the platform reports.
+fn model_from_name(name: &str) -> ControllerModel {
+    let name = name.to_lowercase();
+
+    if name.contains("xbox") {
+        if name.contains("360") {
+            ControllerModel::Xbox360
+        } else if name.contains("series") {
+            ControllerModel::XboxSeriesXS
+        } else {
+            ControllerModel::XboxOne
+        }
+    } else if name.contains("playstation") || name.contains("dualshock") {
+        ControllerModel::PS4
+    } else if name.contains("dualsense") {
+        ControllerModel::PS5
+    } else if name.contains("switch") {
+        if name.contains("pro") {
+            ControllerModel::SwitchPro
+        } else {
+            ControllerModel::SwitchJoyCon
+        }
+    } else {
+        ControllerModel::Generic
+    }
+}
+
 /// System to detect controller models.
+///
+/// Uses the USB vendor and product IDs, falling back to the name when the platform
+/// reports no IDs or they are not in the database.
 pub fn detect_controller_models(
-    mut gamepads: Query<(Entity, &Gamepad, Option<&Name>), Added<Gamepad>>,
+    gamepads: Query<(Entity, &Gamepad, Option<&Name>), Added<Gamepad>>,
     mut commands: Commands,
     mut detected_events: MessageWriter<ControllerDetected>,
 ) {
-    for (entity, _gamepad, name) in &mut gamepads {
-        // Note: Bevy 0.17 doesn't expose vendor/product IDs directly
-        // This would need platform-specific implementation or gilrs integration
-        // For now, try to detect from name
-        let model = if let Some(name) = name {
-            let name_lower = name.to_string().to_lowercase();
-            if name_lower.contains("xbox") {
-                if name_lower.contains("360") {
-                    ControllerModel::Xbox360
-                } else if name_lower.contains("series") {
-                    ControllerModel::XboxSeriesXS
-                } else {
-                    ControllerModel::XboxOne
-                }
-            } else if name_lower.contains("playstation") || name_lower.contains("dualshock") {
-                ControllerModel::PS4
-            } else if name_lower.contains("dualsense") {
-                ControllerModel::PS5
-            } else if name_lower.contains("switch") {
-                if name_lower.contains("pro") {
-                    ControllerModel::SwitchPro
-                } else {
-                    ControllerModel::SwitchJoyCon
-                }
-            } else {
-                ControllerModel::Generic
-            }
-        } else {
-            ControllerModel::Generic
-        };
-
-        let detected = DetectedController {
-            model,
-            vendor_id: 0,
-            product_id: 0,
-        };
+    for (entity, gamepad, name) in &gamepads {
+        let mut detected = DetectedController::new(
+            gamepad.vendor_id().unwrap_or(0),
+            gamepad.product_id().unwrap_or(0),
+        );
+        if detected.model == ControllerModel::Generic
+            && let Some(name) = name
+        {
+            detected.model = model_from_name(name);
+        }
 
         commands.entity(entity).insert(detected);
         detected_events.write(ControllerDetected {
             gamepad: entity,
-            model,
+            model: detected.model,
         });
     }
 }
@@ -507,6 +511,18 @@ mod tests {
 
         assert_eq!(event.gamepad, gamepad);
         assert_eq!(event.model, ControllerModel::PS4);
+    }
+
+    #[test]
+    fn test_non_diamond_pads_have_their_own_layout() {
+        assert_eq!(
+            ControllerModel::HoriFightingCommander.default_layout(),
+            ControllerLayout::Arcade
+        );
+        assert_eq!(
+            ControllerModel::EightBitDoM30.default_layout(),
+            ControllerLayout::Genesis
+        );
     }
 
     #[test]

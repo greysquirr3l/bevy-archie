@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`ActionMap<A>` and `PlayerActionMap<A>` are generic over the action type**, defaulting to
+  `GameAction`. The 0.6.0 notes claimed this for `ActionMap`, but only `ActionState` was generic.
+  Add `ActionlikePlugin::<A>` to have a custom `Actionlike` type read from its bindings into
+  `ActionState<A>` and `PlayerActionState<A>`. `Actionlike::default_bindings` supplies the
+  starting bindings, and `ActionMap::empty` creates a map with none (#65)
+- **`PlayerDeviceSettings`** chooses the devices each player is read from: `Auto` (the default,
+  same as before), `Gamepad`, `Keyboard`, or `Both`. Use `Both` to let a player with a gamepad
+  also use their keyboard bindings (#72)
+- **`ControllerConfig::axis_release_margin`**, default 0.15. An axis binding now releases that far
+  below the threshold that pressed it, so a stick resting near the threshold presses once
+  instead of repeatedly. Set it to 0.0 for the old behaviour (#74)
+- **`ControllerLayout::Arcade` and `ControllerLayout::Genesis`** for pads without a face button
+  diamond (#66)
+
+### Changed
+
+- **Breaking:** `ControllerLayout` has two new variants, so exhaustive matches need new arms.
+  `ControllerModel::default_layout` returns `Arcade` for the HORI Fighting Commander (was
+  `PlayStation`) and `Genesis` for the 8BitDo M30 (was `Nintendo`), and
+  `ControllerLayout::from_name` recognises both (#66)
+- **Breaking:** `ControllerConfig` has a new public field, so struct literals need it or
+  `..Default::default()`. Files saved without it still load
+- Players with a `PlayerActionMap` override are read from the keyboard even when no gamepad is
+  assigned, so two players can share one keyboard. The global `ActionState` then combines the
+  players' input with the global bindings (#71)
+
+### Fixed
+
+- **Input is seen in the frame it arrives.** The `Detection` and `Actions` system sets now run
+  after Bevy's `InputSystems`; before, actions were one frame late (#69)
+- **Presses shorter than a frame are no longer lost.** Such a tap sets both `just_pressed` and
+  `just_released`, with `pressed` false, as Bevy's `ButtonInput` does (#70)
+- **A reconnected gamepad goes back to the player who had it** if their slot is free. Other
+  gamepads go to a player who lost one before a slot that never had one. A gamepad that drops
+  and returns within one frame no longer ends up unassigned (#73)
+- **Controller models are detected from USB vendor and product IDs**, with the name as a
+  fallback. `DetectedController` now carries the real IDs (#64)
+- Several systems writing one action in the same frame no longer produce false edges. A held
+  chord reported `just_pressed` every frame, as did a key bound globally while a gamepad was
+  assigned
+- An idle virtual axis or D-pad no longer releases an action that a raw binding is holding
+- A player whose gamepad is unplugged while others are connected no longer keeps their last
+  pressed actions
+
 ## [0.6.0] - 2026-12-09
 
 ### Added

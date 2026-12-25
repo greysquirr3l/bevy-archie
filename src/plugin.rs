@@ -3,6 +3,7 @@
 //! This module provides the main plugin that ties together all
 //! controller support functionality.
 
+use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::settings::SettingsPlugin;
 
@@ -79,6 +80,8 @@ impl ControllerPlugin {
 
 impl Plugin for ControllerPlugin {
     fn build(&self, app: &mut App) {
+        configure_system_sets(app);
+
         // Register core types
         crate::config::register_config_types(app);
         crate::detection::register_detection_types(app);
@@ -140,7 +143,20 @@ impl Plugin for ControllerPlugin {
     }
 }
 
+/// Order the [`PreUpdate`] sets after Bevy has filled its input resources, so input is
+/// seen in the frame it arrives.
+pub(crate) fn configure_system_sets(app: &mut App) {
+    app.configure_sets(
+        PreUpdate,
+        (ControllerSystemSet::Detection, ControllerSystemSet::Actions)
+            .chain()
+            .after(InputSystems),
+    );
+}
+
 /// System set for controller input processing.
+///
+/// `Detection` and `Actions` run in [`PreUpdate`], after Bevy's [`InputSystems`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SystemSet)]
 pub enum ControllerSystemSet {
     /// Device detection runs first.

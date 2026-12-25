@@ -132,6 +132,79 @@ impl ControllerOwnership {
     }
 }
 
+/// Remembers who held each disconnected gamepad, so it can go back to them.
+///
+/// Bevy keeps a gamepad's entity alive while it is disconnected, so the entity
+/// identifies the pad when it returns.
+#[derive(Debug, Clone, Default, Resource)]
+pub struct DisconnectedControllers {
+    /// Gamepad entity -> the player who held it when it disconnected.
+    last_owners: HashMap<Entity, PlayerId>,
+}
+
+impl DisconnectedControllers {
+    /// The player who held this gamepad when it disconnected.
+    #[must_use]
+    pub fn last_owner(&self, gamepad: Entity) -> Option<PlayerId> {
+        self.last_owners.get(&gamepad).copied()
+    }
+
+    /// Whether this player had a gamepad that disconnected and has not returned.
+    #[must_use]
+    pub fn lost_gamepad(&self, player: PlayerId) -> bool {
+        self.last_owners.values().any(|owner| *owner == player)
+    }
+}
+
+/// Which devices a player is read from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Reflect)]
+pub enum PlayerDevices {
+    /// The player's gamepad if they have one. Otherwise keyboard and mouse, if they
+    /// have a [`PlayerActionMap`] override.
+    #[default]
+    Auto,
+    /// Only the player's gamepad.
+    Gamepad,
+    /// Only keyboard and mouse, even if the player has a gamepad.
+    Keyboard,
+    /// The player's gamepad together with keyboard and mouse.
+    Both,
+}
+
+/// Per-player [`PlayerDevices`], keyed by [`PlayerId`].
+///
+/// Players without an entry use [`PlayerDevices::Auto`]. A player set to read the
+/// keyboard uses their [`PlayerActionMap`] override, or the global [`ActionMap`] if
+/// they have none.
+///
+/// ```rust,no_run
+/// # use bevy::prelude::*;
+/// # use bevy_archie::prelude::*;
+/// fn setup(mut devices: ResMut<PlayerDeviceSettings>) {
+///     // Player 1 can use the keyboard while their gamepad is plugged in.
+///     devices.set(PlayerId::new(0), PlayerDevices::Both);
+/// }
+/// ```
+#[derive(Debug, Clone, Default, Resource)]
+pub struct PlayerDeviceSettings {
+    /// Player -> devices, for players that differ from the default.
+    devices: HashMap<PlayerId, PlayerDevices>,
+}
+
+impl PlayerDeviceSettings {
+    /// The devices a player is read from.
+    #[must_use]
+    pub fn get(&self, player: PlayerId) -> PlayerDevices {
+        self.devices.get(&player).copied().unwrap_or_default()
+    }
+
+    /// Set the devices a player is read from.
+    pub fn set(&mut self, player: PlayerId, devices: PlayerDevices) -> &mut Self {
+        self.devices.insert(player, devices);
+        self
+    }
+}
+
 /// Event fired when a controller is assigned to a player.
 #[derive(Debug, Clone, Message)]
 pub struct ControllerAssigned {
@@ -175,8 +248,13 @@ pub fn handle_assignment_requests(
 }
 
 /// System to auto-assign new gamepads to players.
+///
+/// A gamepad that reconnects goes back to the player who had it, if that slot is
+/// still free. Any other gamepad goes to a player whose own gamepad disconnected, then
+/// to the lowest slot that never had one.
 pub fn auto_assign_controllers(
     mut ownership: ResMut<ControllerOwnership>,
+    mut disconnected: ResMut<DisconnectedControllers>,
     gamepads: Query<Entity, Added<Gamepad>>,
     mut assigned_events: MessageWriter<ControllerAssigned>,
 ) {
@@ -184,19 +262,34 @@ pub fn auto_assign_controllers(
         return;
     }
 
-    for gamepad in gamepads.iter() {
+    let mut unplaced = Vec::new();
+
+    // Returning gamepads first, so a new one cannot take a slot from them.
+    for gamepad in &gamepads {
         if ownership.is_assigned(gamepad) {
+            disconnected.last_owners.remove(&gamepad);
             continue;
         }
 
-        // Find next available player slot (0-3 for 4 players)
-        for player_id in 0..4 {
-            let player = PlayerId(player_id);
-            if ownership.get_gamepad(player).is_none() {
+        match disconnected.last_owners.remove(&gamepad) {
+            Some(player) if ownership.get_gamepad(player).is_none() => {
                 ownership.assign(gamepad, player);
                 assigned_events.write(ControllerAssigned { gamepad, player });
-                break;
             }
+            _ => unplaced.push(gamepad),
+        }
+    }
+
+    for gamepad in unplaced {
+        // Player slots 0-3 for 4 players. `min_by_key` keeps the lowest on a tie.
+        let slot = (0..4)
+            .map(PlayerId)
+            .filter(|player| ownership.get_gamepad(*player).is_none())
+            .min_by_key(|player| !disconnected.lost_gamepad(*player));
+
+        if let Some(player) = slot {
+            ownership.assign(gamepad, player);
+            assigned_events.write(ControllerAssigned { gamepad, player });
         }
     }
 }
@@ -204,12 +297,14 @@ pub fn auto_assign_controllers(
 /// System to handle gamepad disconnections.
 pub fn handle_controller_disconnections(
     mut ownership: ResMut<ControllerOwnership>,
+    mut disconnected: ResMut<DisconnectedControllers>,
     mut removed_gamepads: RemovedComponents<Gamepad>,
     mut unassigned_events: MessageWriter<ControllerUnassigned>,
 ) {
     for gamepad in removed_gamepads.read() {
         if let Some(player) = ownership.get_owner(gamepad) {
             ownership.unassign_gamepad(gamepad);
+            disconnected.last_owners.insert(gamepad, player);
             unassigned_events.write(ControllerUnassigned { gamepad, player });
         }
     }
@@ -219,7 +314,8 @@ pub fn handle_controller_disconnections(
 ///
 /// A player with an assigned gamepad gets an [`ActionState`] built only from
 /// that gamepad, so two players pressing the same button no longer bleed into
-/// one another. A player without a gamepad falls back to keyboard and mouse.
+/// one another. A player without a gamepad falls back to keyboard and mouse if they
+/// have a [`PlayerActionMap`] override. [`PlayerDeviceSettings`] can change either.
 ///
 /// The global [`ActionState`] resource remains the
 /// union of every player's state, so single-player code keeps working.
@@ -233,10 +329,16 @@ pub fn handle_controller_disconnections(
 ///     }
 /// }
 /// ```
-#[derive(Resource, Debug, Clone, Default)]
+#[derive(Resource, Debug, Clone)]
 pub struct PlayerActionState<A: Actionlike = GameAction> {
     /// Per-player action state.
     states: HashMap<PlayerId, ActionState<A>>,
+}
+
+impl<A: Actionlike> Default for PlayerActionState<A> {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl<A: Actionlike> PlayerActionState<A> {
@@ -278,6 +380,11 @@ impl<A: Actionlike> PlayerActionState<A> {
     pub fn clear(&mut self) -> &mut Self {
         self.states.clear();
         self
+    }
+
+    /// Keep only the players for which `keep` returns true.
+    pub(crate) fn retain(&mut self, keep: impl Fn(PlayerId) -> bool) {
+        self.states.retain(|player, _| keep(*player));
     }
 
     /// Whether a player has action state.
@@ -332,28 +439,47 @@ impl<A: Actionlike> PlayerActionState<A> {
 /// Falls back to the global [`ActionMap`] for any
 /// player without an override, so only the bindings a player actually rebinds
 /// need an entry here.
-#[derive(Resource, Debug, Clone, Default)]
-pub struct PlayerActionMap {
+#[derive(Resource, Debug, Clone)]
+pub struct PlayerActionMap<A: Actionlike = GameAction> {
     /// Per-player binding overrides.
-    maps: HashMap<PlayerId, ActionMap>,
+    maps: HashMap<PlayerId, ActionMap<A>>,
+}
+
+// `Default` and `new` exist for `GameAction` only, so that code which does not name
+// the action type still infers it. Other action types use `empty`.
+impl Default for PlayerActionMap {
+    fn default() -> Self {
+        Self::empty()
+    }
 }
 
 impl PlayerActionMap {
     /// Create an empty override set.
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self::empty()
+    }
+}
+
+impl<A: Actionlike> PlayerActionMap<A> {
+    /// Create an empty override set for any action type.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self {
+            maps: HashMap::new(),
+        }
     }
 
     /// Get a player's binding overrides, if any.
     #[must_use]
-    pub fn get(&self, player: PlayerId) -> Option<&ActionMap> {
+    pub fn get(&self, player: PlayerId) -> Option<&ActionMap<A>> {
         self.maps.get(&player)
     }
 
-    /// Get a player's binding overrides, inserting defaults if absent.
-    pub fn entry(&mut self, player: PlayerId) -> &mut ActionMap {
-        self.maps.entry(player).or_default()
+    /// Get a player's binding overrides, inserting [`Actionlike::default_bindings`] if
+    /// absent.
+    pub fn entry(&mut self, player: PlayerId) -> &mut ActionMap<A> {
+        self.maps.entry(player).or_insert_with(A::default_bindings)
     }
 
     /// Whether a player has binding overrides.
@@ -363,7 +489,7 @@ impl PlayerActionMap {
     }
 
     /// Remove a player's binding overrides.
-    pub fn remove(&mut self, player: PlayerId) -> Option<ActionMap> {
+    pub fn remove(&mut self, player: PlayerId) -> Option<ActionMap<A>> {
         self.maps.remove(&player)
     }
 
@@ -378,6 +504,9 @@ impl PlayerActionMap {
 pub(crate) fn register_multiplayer_types(app: &mut App) {
     app.register_type::<PlayerId>()
         .register_type::<Player>()
+        .register_type::<PlayerDevices>()
+        .init_resource::<DisconnectedControllers>()
+        .init_resource::<PlayerDeviceSettings>()
         .init_resource::<ControllerOwnership>()
         .init_resource::<PlayerActionState>()
         .init_resource::<PlayerActionMap>()
@@ -390,10 +519,12 @@ pub(crate) fn register_multiplayer_types(app: &mut App) {
 pub(crate) fn add_multiplayer_systems(app: &mut App) {
     app.add_systems(
         Update,
+        // Disconnections first: a pad that dropped and returned since the last frame
+        // is both removed and added, and must end up assigned.
         (
+            handle_controller_disconnections,
             handle_assignment_requests,
             auto_assign_controllers,
-            handle_controller_disconnections,
         )
             .chain(),
     );
