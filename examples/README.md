@@ -21,6 +21,7 @@ cargo run --example <name> --features <feature>
 | **config_persistence** | Save and load controller settings (TOML) | `cargo run --example config_persistence` |
 | **virtual_cursor** | Gamepad-controlled cursor for navigating mouse-based UIs | `cargo run --example virtual_cursor` |
 | **remapping** | Runtime button remapping UI for player customization | `cargo run --example remapping --features remapping` |
+| **hardware_test** | Guided test of a real controller, with a report at the end | `cargo run --example hardware_test --features remapping` |
 
 ## Hardware Integration Examples
 
@@ -68,6 +69,15 @@ Demonstrates the core input handling system:
 - Detecting active input device (keyboard, mouse, gamepad)
 - Reading action states (pressed, just_pressed, released)
 - Responding to controller connection/disconnection
+
+### hardware_test
+
+Checks a real controller step by step, and prints a report you can paste into an issue:
+
+- Model and layout detection, button names, and input lag
+- Stick threshold, taps shorter than a frame, long presses, and combos
+- Virtual cursor, rumble, remapping, and reconnecting
+- Most checks decide by themselves; you answer the ones you have to see or feel
 
 ### controller_icons
 

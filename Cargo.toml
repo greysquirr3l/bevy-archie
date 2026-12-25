@@ -79,6 +79,13 @@ path = "examples/remapping.rs"
 required-features = ["remapping"]
 
 [[example]]
+name = "hardware_test"
+path = "examples/hardware_test.rs"
+required-features = ["remapping"]
+# Its tests drive the checks with simulated input
+test = true
+
+[[example]]
 name = "ps5_dualsense_motion"
 path = "examples/ps5_dualsense_motion.rs"
 required-features = ["motion-backends"]

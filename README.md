@@ -522,6 +522,7 @@ Bevy-archie includes several examples to help you get started:
 ### Basic Examples
 
 - **[basic_input.rs](examples/basic_input.rs)**: Simple input handling
+- **[hardware_test.rs](examples/hardware_test.rs)**: Guided test of a real controller, with a report at the end (needs the `remapping` feature)
 - **[controller_icons.rs](examples/controller_icons.rs)**: Display controller-specific icons
 - **[controller_database.rs](examples/controller_database.rs)**: Inspect the VID/PID controller detection database
 - **[remapping.rs](examples/remapping.rs)**: Runtime button remapping *(requires the `remapping` feature)*
