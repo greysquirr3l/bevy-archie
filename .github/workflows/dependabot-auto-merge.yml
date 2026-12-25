@@ -1,13 +1,13 @@
 name: Auto-merge Dependabot PRs
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 # Top-level permissions default to read-all. The auto-merge job requests
 # contents: write and pull-requests: write only where needed.
-# pull_request_target (vs pull_request) is required for the gh CLI to
-# have write access to enable auto-merge.
+# Dependabot's pull_request runs get a read-only token by default; the job's
+# permissions block raises it, so pull_request_target is not needed.
 permissions: read-all
 
 # Cancel superseded runs on the same PR to avoid queuing duplicate merges.
