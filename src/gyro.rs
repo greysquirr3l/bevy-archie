@@ -3,6 +3,7 @@
 //! This module provides access to motion controls on modern gamepads
 //! like PS4/PS5 DualShock/DualSense and Switch Pro Controller.
 
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 /// Gyroscope data from a gamepad.
@@ -165,7 +166,8 @@ pub struct MotionGestureDetected {
     pub gamepad: Entity,
     /// The detected gesture.
     pub gesture: MotionGesture,
-    /// Intensity of the gesture.
+    /// Peak acceleration of a shake so far (m/s², with gravity), or peak speed of a flick
+    /// (rad/s).
     pub intensity: f32,
 }
 
@@ -225,36 +227,139 @@ pub fn update_accel_data(
     }
 }
 
+/// How hard a gamepad must be moved for it to count as a swing (m/s², without gravity).
+const SWING_ACCELERATION: f32 = 6.0;
+
+/// How many swings in alternating directions make a shake. Recorded flicks had up to six,
+/// because the hand stops and swings back.
+const SHAKE_SWINGS: u32 = 7;
+
+/// How fast a gamepad must turn at some point for the movement to be a flick (rad/s).
+const FLICK_SPEED: f32 = 7.0;
+
+/// Longest movement that counts as a flick (seconds).
+const FLICK_TIME: f32 = 0.8;
+
+/// A movement goes on while the gamepad turns faster than this (rad/s).
+const RESTING_SPEED: f32 = 2.0;
+
+/// How long a gamepad must rest for a movement to be over (seconds).
+const SETTLE_TIME: f32 = 0.15;
+
+/// How quickly the estimate of gravity follows the accelerometer (seconds).
+const GRAVITY_TIME: f32 = 0.5;
+
+/// Longest frame used to update the estimate of gravity (seconds).
+const MAX_STEP: f32 = 0.1;
+
+/// Motion tracked for one gamepad between frames.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct MotionTracker {
+    /// Estimated gravity as the gamepad feels it.
+    gravity: Vec3,
+    movement: Option<Movement>,
+}
+
+/// A movement in progress, from rest to rest.
+#[derive(Debug, Clone, Copy, Default)]
+struct Movement {
+    /// How long it lasted, up to the last frame that was not at rest.
+    duration: f32,
+    resting_for: f32,
+    /// Direction of the last swing.
+    last_swing: Option<Vec3>,
+    swings: u32,
+    top_speed: f32,
+    top_acceleration: f32,
+    shaken: bool,
+}
+
+impl MotionTracker {
+    const fn new(gravity: Vec3) -> Self {
+        Self {
+            gravity,
+            movement: None,
+        }
+    }
+
+    /// Follow the motion of one frame. Returns a gesture and its intensity.
+    fn update(&mut self, gyro: Vec3, accel: Vec3, delta: f32) -> Option<(MotionGesture, f32)> {
+        // Turn gravity along with the gamepad, then pull it towards the measured value
+        let step = delta.min(MAX_STEP);
+        self.gravity -= gyro.cross(self.gravity) * step;
+        self.gravity += (accel - self.gravity) * (1.0 - (-step / GRAVITY_TIME).exp());
+
+        let swing = accel - self.gravity;
+        let swinging = swing.length() > SWING_ACCELERATION;
+        let speed = gyro.length();
+        let resting = !swinging && speed <= RESTING_SPEED;
+        if resting && self.movement.is_none() {
+            return None;
+        }
+
+        let movement = self.movement.get_or_insert_default();
+        movement.resting_for += delta;
+        if !resting {
+            movement.duration += movement.resting_for;
+            movement.resting_for = 0.0;
+        }
+        movement.top_speed = movement.top_speed.max(speed);
+        movement.top_acceleration = movement.top_acceleration.max(accel.length());
+        if swinging && movement.last_swing.is_none_or(|last| last.dot(swing) < 0.0) {
+            movement.last_swing = Some(swing);
+            movement.swings += 1;
+        }
+
+        if movement.swings >= SHAKE_SWINGS && !movement.shaken {
+            movement.shaken = true;
+            return Some((MotionGesture::Shake, movement.top_acceleration));
+        }
+        if movement.resting_for >= SETTLE_TIME {
+            let over = self.movement.take()?;
+            if !over.shaken && over.top_speed > FLICK_SPEED && over.duration <= FLICK_TIME {
+                return Some((MotionGesture::Flick, over.top_speed));
+            }
+        }
+        None
+    }
+}
+
 /// System to detect motion gestures.
+///
+/// Each movement is reported at most once. A shake is reported while it goes on, after a
+/// few swings back and forth. A flick is reported when the movement ends, because until
+/// then it could still become a shake.
 pub fn detect_motion_gestures(
     gamepads: Query<(Entity, &GyroData, &AccelData)>,
     config: Res<MotionConfig>,
+    time: Res<Time>,
     mut gesture_events: MessageWriter<MotionGestureDetected>,
+    mut trackers: Local<HashMap<Entity, MotionTracker>>,
 ) {
     if !config.enabled {
+        trackers.clear();
         return;
     }
+    trackers.retain(|entity, _| gamepads.contains(*entity));
 
-    for (entity, gyro, accel) in gamepads.iter() {
+    for (entity, gyro, accel) in &gamepads {
         if !gyro.valid || !accel.valid {
+            trackers.remove(&entity);
             continue;
         }
 
-        // Detect flick (quick rotation)
-        if gyro.magnitude() > 5.0 {
+        let turning = Vec3::new(gyro.pitch, gyro.yaw, gyro.roll);
+        let acceleration = Vec3::new(accel.x, accel.y, accel.z);
+        let tracker = trackers
+            .entry(entity)
+            .or_insert_with(|| MotionTracker::new(acceleration));
+        if let Some((gesture, intensity)) = tracker.update(turning, acceleration, time.delta_secs())
+        {
             gesture_events.write(MotionGestureDetected {
                 gamepad: entity,
-                gesture: MotionGesture::Flick,
-                intensity: gyro.magnitude(),
-            });
-        }
-
-        // Detect shake
-        if accel.is_shaking(3.0) {
-            gesture_events.write(MotionGestureDetected {
-                gamepad: entity,
-                gesture: MotionGesture::Shake,
-                intensity: accel.magnitude(),
+                gesture,
+                intensity,
             });
         }
     }
