@@ -37,6 +37,13 @@ Bevy 0.17 support (crate `0.1.x`) is end-of-life. The `bevy-0.17` branch has bee
 
 ## Upgrade Path
 
+### From bevy\_archie 0.7.1 to 0.7.2 (Bevy 0.20)
+
+No code changes are needed. If your app supplies motion data:
+
+- Each shake or flick is reported once. Remove any code that ignored the repeats
+- Flicks are reported when the movement ends, and very soft shakes no longer count
+
 ### From bevy\_archie 0.7.0 to 0.7.1 (Bevy 0.20)
 
 No code changes are needed to compile, but some behaviour changes:

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-26
+
+Fixes motion gestures being reported many times over. It only affects apps that supply gyroscope and
+accelerometer data.
+
 ### Added
 
 - `hardware_test` example: a guided test of a real controller that prints a report
@@ -14,8 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Motion gestures**: a shake or flick is reported once instead of on every frame, a flick no longer
-  counts as a shake, and turning the gamepad normally is no longer a shake (#86). A flick is now
-  reported when the movement ends
+  counts as a shake, and turning the gamepad normally is no longer a shake (#86)
+
+### Changed
+
+- A flick is reported when the movement ends, about 0.15 seconds later than before, because until then
+  it could still become a shake
+- A shake needs about half a second of back-and-forth movement, and very soft shakes no longer count
 
 ## [0.7.1] - 2026-12-25
 
@@ -681,6 +691,7 @@ When contributing, please:
 
 ---
 
+[0.7.2]: https://github.com/greysquirr3l/bevy-archie/compare/v0.7.1..v0.7.2
 [0.7.1]: https://github.com/greysquirr3l/bevy-archie/compare/v0.7.0..v0.7.1
 [0.7.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.6.0..v0.7.0
 [0.6.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.5.0..v0.6.0
