@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `hardware_test` example: a guided test of a real controller that prints a report
+
 ## [0.7.1] - 2026-12-25
 
 Fixes from an audit of 0.7.0, and corrects README claims that did not match the code. **If you use
