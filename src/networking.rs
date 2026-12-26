@@ -302,49 +302,6 @@ impl<A: Clone + PartialEq> ActionStateSnapshot<A> {
     }
 }
 
-/// Configuration for network input synchronization.
-#[derive(Resource, Debug, Clone)]
-pub struct NetworkInputConfig {
-    /// How often to send full snapshots (in frames)
-    pub snapshot_interval: u32,
-    /// Whether to use delta compression
-    pub delta_compression: bool,
-    /// Maximum age of diffs to accept (for lag compensation)
-    pub max_diff_age: u64,
-    /// Whether to interpolate between received states
-    pub interpolation: bool,
-}
-
-impl Default for NetworkInputConfig {
-    fn default() -> Self {
-        Self {
-            snapshot_interval: 60, // Once per second at 60fps
-            delta_compression: true,
-            max_diff_age: 30, // Half second of lag tolerance
-            interpolation: true,
-        }
-    }
-}
-
-/// Plugin for network input synchronization.
-pub struct NetworkInputPlugin<A: Clone + PartialEq + Send + Sync + 'static> {
-    _marker: std::marker::PhantomData<A>,
-}
-
-impl<A: Clone + PartialEq + Send + Sync + 'static> Default for NetworkInputPlugin<A> {
-    fn default() -> Self {
-        Self {
-            _marker: std::marker::PhantomData,
-        }
-    }
-}
-
-impl<A: Clone + PartialEq + Send + Sync + 'static> Plugin for NetworkInputPlugin<A> {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<NetworkInputConfig>();
-    }
-}
-
 /// Helper trait for creating diffs from state changes.
 pub trait ActionDiffExt<A: Clone + PartialEq> {
     /// Compare two states and generate diffs.

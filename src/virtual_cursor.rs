@@ -139,7 +139,10 @@ pub fn update_virtual_cursor(
                     (GamepadAxis::RightStickX, GamepadAxis::RightStickY)
                 };
 
-                if let (Some(x), Some(y)) = (gamepad.get(x_axis), gamepad.get(y_axis)) {
+                if let (Some(x), Some(y)) = (
+                    gamepad.get(config.stick_axis(x_axis)),
+                    gamepad.get(config.stick_axis(y_axis)),
+                ) {
                     // Apply deadzone and sensitivity
                     let mut input = config.apply_deadzone_2d(x, y, virtual_cursor.use_left_stick);
 

@@ -12,6 +12,9 @@ use std::hash::Hash;
 use std::marker::PhantomData;
 
 use crate::config::ControllerConfig;
+use crate::debug::{
+    handle_recording_commands, play_recorded_input, record_input, register_recording,
+};
 use crate::multiplayer::{
     ControllerOwnership, PlayerActionMap, PlayerActionState, PlayerDeviceSettings, PlayerDevices,
     PlayerId,
@@ -270,31 +273,95 @@ pub enum AxisDirection {
 /// Generic over the action type, defaulting to [`GameAction`]. Add
 /// [`ActionlikePlugin`] to have a custom action type read from its bindings.
 ///
-/// Serializing this type does not save its bindings, and deserializing it gives an empty
-/// map. With the `remapping` feature, use `SavedBindings` to save gamepad buttons.
-#[derive(Debug, Clone, Resource, Serialize, Deserialize, Reflect)]
-#[serde(bound = "")]
+/// It can be saved with serde when the action type can. Every binding is saved. Loading
+/// fails if a kind of binding is missing or an axis threshold is not between 0 and 1, so a
+/// damaged file gives an error instead of a controller that does nothing.
+#[derive(Debug, Clone, PartialEq, Resource, Serialize, Deserialize, Reflect)]
+#[serde(bound(serialize = "A: Serialize", deserialize = "A: Deserialize<'de>"))]
 #[reflect(Resource)]
 pub struct ActionMap<A: Actionlike = GameAction> {
     /// Gamepad button bindings
     #[reflect(ignore)]
-    #[serde(skip)]
+    #[serde(with = "saved_bindings")]
     pub gamepad_bindings: HashMap<A, Vec<GamepadButton>>,
 
     /// Gamepad axis bindings (action -> (axis, direction, threshold))
     #[reflect(ignore)]
-    #[serde(skip)]
+    #[serde(
+        serialize_with = "saved_bindings::serialize",
+        deserialize_with = "saved_bindings::deserialize_axes"
+    )]
     pub axis_bindings: HashMap<A, Vec<(GamepadAxis, AxisDirection, f32)>>,
 
     /// Keyboard bindings
     #[reflect(ignore)]
-    #[serde(skip)]
+    #[serde(with = "saved_bindings")]
     pub key_bindings: HashMap<A, Vec<KeyCode>>,
 
     /// Mouse button bindings
     #[reflect(ignore)]
-    #[serde(skip)]
+    #[serde(with = "saved_bindings")]
     pub mouse_bindings: HashMap<A, Vec<MouseButton>>,
+}
+
+/// Saves bindings as a list of entries, because formats such as JSON only allow strings as
+/// map keys.
+mod saved_bindings {
+    use super::{Actionlike, AxisDirection, GamepadAxis, HashMap};
+
+    type AxisBindings<A> = HashMap<A, Vec<(GamepadAxis, AxisDirection, f32)>>;
+    use serde::de::{Deserialize, Deserializer, Error};
+    use serde::ser::{Serialize, Serializer};
+
+    pub(super) fn serialize<A, T, S>(
+        bindings: &HashMap<A, Vec<T>>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
+    where
+        A: Actionlike + Serialize,
+        T: Serialize,
+        S: Serializer,
+    {
+        // A fixed order, so saving the same bindings twice gives the same file
+        let order = A::all();
+        let mut entries: Vec<_> = bindings.iter().collect();
+        entries.sort_by_key(|(action, _)| {
+            order
+                .iter()
+                .position(|other| other == *action)
+                .unwrap_or(usize::MAX)
+        });
+        entries.serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, A, T, D>(deserializer: D) -> Result<HashMap<A, Vec<T>>, D::Error>
+    where
+        A: Actionlike + Deserialize<'de>,
+        T: Deserialize<'de>,
+        D: Deserializer<'de>,
+    {
+        let mut bindings = HashMap::<A, Vec<T>>::new();
+        for (action, inputs) in Vec::<(A, Vec<T>)>::deserialize(deserializer)? {
+            bindings.entry(action).or_default().extend(inputs);
+        }
+        Ok(bindings)
+    }
+
+    pub(super) fn deserialize_axes<'de, A, D>(deserializer: D) -> Result<AxisBindings<A>, D::Error>
+    where
+        A: Actionlike + Deserialize<'de>,
+        D: Deserializer<'de>,
+    {
+        let bindings: AxisBindings<A> = deserialize(deserializer)?;
+        for (_, _, threshold) in bindings.values().flatten() {
+            if !(0.0..=1.0).contains(threshold) {
+                return Err(D::Error::custom(format!(
+                    "axis threshold {threshold} is not between 0 and 1"
+                )));
+            }
+        }
+        Ok(bindings)
+    }
 }
 
 // Implemented for `GameAction` only, so that `ActionMap::default()` still infers its
@@ -503,6 +570,18 @@ pub struct ActionState<A: Actionlike = GameAction> {
     /// Axis bindings currently past their press threshold and not yet released.
     #[reflect(ignore)]
     held_axes: HashSet<HeldAxis<A>>,
+
+    /// How long each pressed action has been pressed (seconds).
+    #[reflect(ignore)]
+    pressed_for: HashMap<A, f32>,
+
+    /// Actions pressed for at least [`ControllerConfig::hold_threshold`].
+    #[reflect(ignore)]
+    held: HashSet<A>,
+
+    /// Actions that repeat this frame because they are being held down.
+    #[reflect(ignore)]
+    repeated: HashSet<A>,
 }
 
 /// Identifies one axis binding on one gamepad.
@@ -519,6 +598,9 @@ impl<A: Actionlike> Default for ActionState<A> {
             dual_axis_values: HashMap::new(),
             previously_pressed: HashMap::new(),
             held_axes: HashSet::new(),
+            pressed_for: HashMap::new(),
+            held: HashSet::new(),
+            repeated: HashSet::new(),
         }
     }
 }
@@ -543,6 +625,56 @@ impl<A: Actionlike> ActionState<A> {
     #[must_use]
     pub fn just_released(&self, action: A) -> bool {
         self.just_released.get(&action).copied().unwrap_or(false)
+    }
+
+    /// Check if an action has been pressed for at least
+    /// [`ControllerConfig::hold_threshold`].
+    #[must_use]
+    pub fn held(&self, action: A) -> bool {
+        self.held.contains(&action)
+    }
+
+    /// How long an action has been pressed, in seconds. Zero when it is not pressed.
+    #[must_use]
+    pub fn pressed_duration(&self, action: A) -> f32 {
+        self.pressed_for.get(&action).copied().unwrap_or(0.0)
+    }
+
+    /// Check if an action was just pressed, or repeats because it is being held down.
+    ///
+    /// Use this instead of [`ActionState::just_pressed`] to move through a menu. It repeats
+    /// after [`ControllerConfig::repeat_delay`], then every
+    /// [`ControllerConfig::repeat_rate`], at most once per frame.
+    #[must_use]
+    pub fn just_pressed_or_repeated(&self, action: A) -> bool {
+        self.just_pressed(action) || self.repeated.contains(&action)
+    }
+
+    /// Advance the time each action has been held by one frame.
+    pub(crate) fn update_held(&mut self, delta: f32, config: &ControllerConfig) {
+        self.held.clear();
+        self.repeated.clear();
+
+        for action in A::all() {
+            if !self.pressed(action) {
+                self.pressed_for.remove(&action);
+                continue;
+            }
+
+            let before = if self.just_pressed(action) {
+                None
+            } else {
+                self.pressed_for.get(&action).copied()
+            };
+            let now = before.map_or(0.0, |time| time + delta);
+            if before.is_some_and(|time| config.repeats_by(now) > config.repeats_by(time)) {
+                self.repeated.insert(action);
+            }
+            if now >= config.hold_threshold {
+                self.held.insert(action);
+            }
+            self.pressed_for.insert(action, now);
+        }
     }
 
     /// Get the analog value of an action (0.0 - 1.0).
@@ -599,7 +731,7 @@ impl<A: Actionlike> ActionState<A> {
 
     /// Set an action's pressed state, where `tapped` reports a press and a release
     /// that both happened since the last frame.
-    fn set_pressed_or_tapped(&mut self, action: A, pressed: bool, tapped: bool) {
+    pub(crate) fn set_pressed_or_tapped(&mut self, action: A, pressed: bool, tapped: bool) {
         let was_pressed = self
             .previously_pressed
             .get(&action)
@@ -708,7 +840,7 @@ fn read_bindings<A: Actionlike>(
 
             let axes = bindings.axis_bindings.get(&action);
             for (axis, direction, threshold) in axes.into_iter().flatten() {
-                let Some(raw) = gamepad.get(*axis) else {
+                let Some(raw) = gamepad.get(config.stick_axis(*axis)) else {
                     continue;
                 };
                 let value = match direction {
@@ -1008,6 +1140,23 @@ pub fn update_custom_player_action_state<A: Actionlike>(
     merge_players_into_global(&mut global, &players, any_pad_assigned);
 }
 
+/// System to track how long actions have been held, for [`ActionState::held`] and
+/// [`ActionState::just_pressed_or_repeated`].
+///
+/// Runs once the pressed actions of the frame are known.
+pub fn update_held_actions<A: Actionlike>(
+    mut state: ResMut<ActionState<A>>,
+    mut players: ResMut<PlayerActionState<A>>,
+    config: Res<ControllerConfig>,
+    time: Res<Time>,
+) {
+    let delta = time.delta_secs();
+    state.update_held(delta, &config);
+    for player in players.states_mut() {
+        player.update_held(delta, &config);
+    }
+}
+
 /// Reads input for a custom [`Actionlike`] type.
 ///
 /// Add it next to [`ControllerPlugin`](crate::plugin::ControllerPlugin), once per action
@@ -1092,10 +1241,15 @@ impl<A: Actionlike> Plugin for ActionlikePlugin<A> {
                 (
                     update_custom_action_state::<A>,
                     update_custom_player_action_state::<A>,
+                    play_recorded_input::<A>,
+                    update_held_actions::<A>,
+                    record_input::<A>,
                 )
                     .chain()
                     .in_set(ControllerSystemSet::Actions),
-            );
+            )
+            .add_systems(Update, handle_recording_commands::<A>);
+        register_recording::<A>(app);
     }
 }
 
@@ -1112,7 +1266,13 @@ pub(crate) fn register_action_types(app: &mut App) {
 pub(crate) fn add_action_systems(app: &mut App) {
     app.add_systems(
         PreUpdate,
-        (update_action_state, update_player_action_state)
+        (
+            update_action_state,
+            update_player_action_state,
+            play_recorded_input::<GameAction>,
+            update_held_actions::<GameAction>,
+            record_input::<GameAction>,
+        )
             .chain()
             .in_set(ControllerSystemSet::Actions),
     );

@@ -1087,6 +1087,7 @@ fn check_remapping(
                 }
                 progress.remapped = Some(*button);
             }
+            RemapEvent::Swapped { .. } => {}
             RemapEvent::Cancelled { .. } => {
                 session.fail("cancelled with the right face button or Escape");
                 return;

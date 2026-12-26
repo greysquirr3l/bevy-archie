@@ -4,6 +4,7 @@
 //! and player assignment for local multiplayer games.
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use crate::actions::{ActionMap, ActionState, Actionlike, GameAction};
@@ -371,6 +372,11 @@ impl<A: Actionlike> PlayerActionState<A> {
         self.states.keys().copied()
     }
 
+    /// Every player's action state.
+    pub(crate) fn states_mut(&mut self) -> impl Iterator<Item = &mut ActionState<A>> {
+        self.states.values_mut()
+    }
+
     /// Remove a player's action state.
     pub fn remove(&mut self, player: PlayerId) -> Option<ActionState<A>> {
         self.states.remove(&player)
@@ -397,6 +403,21 @@ impl<A: Actionlike> PlayerActionState<A> {
     #[must_use]
     pub fn pressed(&self, player: PlayerId, action: A) -> bool {
         self.get(player).is_some_and(|state| state.pressed(action))
+    }
+
+    /// Check if a player has held an action for at least
+    /// [`ControllerConfig::hold_threshold`](crate::config::ControllerConfig::hold_threshold).
+    #[must_use]
+    pub fn held(&self, player: PlayerId, action: A) -> bool {
+        self.get(player).is_some_and(|state| state.held(action))
+    }
+
+    /// Check if an action was just pressed, or repeats because a player is holding it. See
+    /// [`ActionState::just_pressed_or_repeated`].
+    #[must_use]
+    pub fn just_pressed_or_repeated(&self, player: PlayerId, action: A) -> bool {
+        self.get(player)
+            .is_some_and(|state| state.just_pressed_or_repeated(action))
     }
 
     /// Check if an action was just pressed this frame for a player.
@@ -439,10 +460,54 @@ impl<A: Actionlike> PlayerActionState<A> {
 /// Falls back to the global [`ActionMap`] for any
 /// player without an override, so only the bindings a player actually rebinds
 /// need an entry here.
-#[derive(Resource, Debug, Clone)]
+///
+/// It can be saved with serde under the same conditions as [`ActionMap`].
+#[derive(Resource, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(bound(serialize = "A: Serialize", deserialize = "A: Deserialize<'de>"))]
 pub struct PlayerActionMap<A: Actionlike = GameAction> {
     /// Per-player binding overrides.
+    #[serde(with = "saved_players")]
     maps: HashMap<PlayerId, ActionMap<A>>,
+}
+
+/// Saves players as a list of entries, because formats such as JSON only allow strings as
+/// map keys.
+mod saved_players {
+    use super::{ActionMap, Actionlike, HashMap, PlayerId};
+    use serde::de::{Deserialize, Deserializer, Error};
+    use serde::ser::{Serialize, Serializer};
+
+    pub(super) fn serialize<A, S>(
+        maps: &HashMap<PlayerId, ActionMap<A>>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
+    where
+        A: Actionlike + Serialize,
+        S: Serializer,
+    {
+        let mut entries: Vec<_> = maps
+            .iter()
+            .map(|(player, map)| (player.id(), map))
+            .collect();
+        entries.sort_by_key(|(player, _)| *player);
+        entries.serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, A, D>(
+        deserializer: D,
+    ) -> Result<HashMap<PlayerId, ActionMap<A>>, D::Error>
+    where
+        A: Actionlike + Deserialize<'de>,
+        D: Deserializer<'de>,
+    {
+        let mut maps = HashMap::new();
+        for (player, map) in Vec::<(u8, ActionMap<A>)>::deserialize(deserializer)? {
+            if maps.insert(PlayerId::new(player), map).is_some() {
+                return Err(D::Error::custom(format!("player {player} is listed twice")));
+            }
+        }
+        Ok(maps)
+    }
 }
 
 // `Default` and `new` exist for `GameAction` only, so that code which does not name

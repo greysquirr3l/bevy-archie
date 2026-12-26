@@ -9,24 +9,19 @@
 //!
 //! - [`MotionBackend`] - Trait defining how to read gyro/accel/touchpad data
 //! - [`StubBackend`] - No-op fallback (always available)
-//! - [`DualSenseBackend`] - PS5 `DualSense` via `dualsense-rs` (feature: `dualsense`)
+//! - `Sdl3MotionPlugin` - reads real controllers through SDL3 (feature: `sdl3`)
 //!
 //! # Feature Flags
 //!
-//! Enable platform-specific backends via Cargo features:
-//!
-//! ```toml
-//! [dependencies]
-//! bevy_archie = { version = "0.1", features = ["dualsense"] }
-//! ```
+//! The `sdl3` feature adds a backend for real controllers; see `Sdl3MotionPlugin`. It
+//! writes to each gamepad itself, so it does not implement [`MotionBackend`].
 //!
 //! # Usage
 //!
 //! ```ignore
 //! use bevy_archie::motion::{MotionBackend, MotionData};
 //!
-//! // The library will use the best available backend
-//! // Or you can inject your own data:
+//! // Without SDL3, inject your own data:
 //! fn custom_motion_system(mut gyro_query: Query<&mut GyroData>) {
 //!     for mut gyro in &mut gyro_query {
 //!         gyro.set_raw(pitch, yaw, roll);
@@ -37,16 +32,16 @@
 pub mod backend;
 mod stub;
 
-#[cfg(feature = "dualsense")]
-mod dualsense;
+#[cfg(feature = "sdl3")]
+mod sdl3;
 
 pub use backend::{
     MotionBackend, MotionData, TouchpadBackend, TouchpadData as BackendTouchpadData,
 };
 pub use stub::StubBackend;
 
-#[cfg(feature = "dualsense")]
-pub use dualsense::DualSenseBackend;
+#[cfg(feature = "sdl3")]
+pub use sdl3::{Sdl3MotionConfig, Sdl3MotionPlugin};
 
 use bevy::prelude::*;
 

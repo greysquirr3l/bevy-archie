@@ -51,6 +51,10 @@ This library processes controller input from hardware devices. While the library
 * Configuration files are loaded from TOML, via Bevy's `SettingsPlugin`, and should be validated before use
 * `SavedBindings` can be loaded from a file your app chooses. Treat that file as user-editable: it can
   bind any gamepad button to any action
+* A saved `ActionMap`, `PlayerActionMap`, or input recording is also user-editable. Loading rejects
+  axis thresholds outside 0 to 1, but does not limit how large a file is
+* The `sdl3` features run the SDL3 C library, which reads controllers directly. Keep it up to date:
+  `sdl3` uses the copy installed on the system
 * The `networking` module serializes and deserializes action diffs as JSON
   (`serialize_diffs` / `deserialize_diffs`). These helpers are transport-agnostic and are **not**
   authenticated, encrypted, or size-limited by this library. Treat every byte passed to

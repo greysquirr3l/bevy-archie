@@ -25,6 +25,14 @@ cargo run --example <name> --features <feature>
 
 ## Hardware Integration Examples
 
+To read a real controller's gyroscope and touchpad, run `sdl3_motion`:
+
+```bash
+cargo run --example sdl3_motion --features sdl3
+```
+
+The templates below show how to supply the data yourself.
+
 These examples show how to integrate real controller hardware for advanced features like gyro and touchpad. They require the `motion-backends` feature and additional dependencies.
 
 | Example | Controller | Features | Command |

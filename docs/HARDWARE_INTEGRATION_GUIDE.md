@@ -2,6 +2,12 @@
 
 This guide explains how to integrate real controller hardware for advanced features like gyro and touchpad support.
 
+## SDL3 backend
+
+From 0.8.0, the `sdl3` feature and `Sdl3MotionPlugin` read gyroscope, accelerometer and touchpad
+data, so you do not need the steps below. See the
+[README](../README.md#gyroscope-and-touchpad).
+
 ## Overview
 
 Bevy-archie provides the **framework** for gyro and touchpad features:

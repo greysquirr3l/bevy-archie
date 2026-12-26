@@ -187,6 +187,13 @@ fn handle_remap_events(
             RemapEvent::TimedOut { action } => {
                 format!("Timed out remapping {action:?}")
             }
+            RemapEvent::Swapped {
+                other_action,
+                other_buttons,
+                ..
+            } => {
+                format!("{other_action:?} now uses {other_buttons:?}")
+            }
             RemapEvent::Conflict {
                 action,
                 conflicting_action,

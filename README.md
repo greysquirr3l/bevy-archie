@@ -21,18 +21,18 @@ A comprehensive game controller support module for the Bevy engine, inspired by 
 | Xbox 360 | 🔴 | 🔴 | 🔴 | ✅ | Xbox |
 | Xbox One | 🔴 | 🔴 | 🔴 | ✅ | Xbox |
 | Xbox Series X\|S | 🔴 | 🔴 | 🔴 | ✅ | Xbox |
-| PlayStation 3 | 🟡 | 🔴 | 🔴 | ✅ | PlayStation |
-| PlayStation 4 | 🟡 | 🟡 | 🔴 | ✅ | PlayStation |
-| PlayStation 5 | 🟡 | 🟡 | 🟡 | ✅ | PlayStation |
-| Switch Pro | 🟡 | 🔴 | 🔴 | ✅ | Nintendo |
-| Switch 2 Pro | 🟡 | 🔴 | 🔴 | ✅ | Nintendo |
-| Switch 2 GameCube | 🟡 | 🔴 | 🔴 | ✅ | Nintendo |
-| Switch Joy-Con | 🟡 | 🔴 | 🔴 | ✅ | Nintendo |
-| Steam Controller | 🟡 | 🟡 | 🔴 | ✅ | Xbox |
+| PlayStation 3 | 🔶 | 🔴 | 🔴 | ✅ | PlayStation |
+| PlayStation 4 | 🔶 | 🔶 | 🔴 | ✅ | PlayStation |
+| PlayStation 5 | 🔶 | 🔶 | 🟡 | ✅ | PlayStation |
+| Switch Pro | 🔶 | 🔴 | 🔴 | ✅ | Nintendo |
+| Switch 2 Pro | 🔶 | 🔴 | 🔴 | ✅ | Nintendo |
+| Switch 2 GameCube | 🔶 | 🔴 | 🔴 | ✅ | Nintendo |
+| Switch Joy-Con | 🔶 | 🔴 | 🔴 | ✅ | Nintendo |
+| Steam Controller | 🔶 | 🔶 | 🔴 | ✅ | Xbox |
 | Stadia | 🔶 | 🔴 | 🔴 | ✅ | Xbox |
 | Amazon Luna | 🔴 | 🔴 | 🔴 | ✅ | Xbox |
 | 8BitDo M30 | 🔴 | 🔴 | 🔴 | 🔴 | Genesis |
-| 8BitDo SN30 Pro | 🟡 | 🔴 | 🔴 | ✅ | Nintendo |
+| 8BitDo SN30 Pro | 🔶 | 🔴 | 🔴 | ✅ | Nintendo |
 | HORI Fighting Cmd | 🔴 | 🔴 | 🔴 | 🔶 | Arcade |
 | Generic | 🔶 | 🔶 | 🔴 | ✅ | Xbox |
 
@@ -40,7 +40,7 @@ A comprehensive game controller support module for the Bevy engine, inspired by 
 >
 > **Rumble** works on Linux and Windows when the controller's driver supports it. It does not work on macOS or the web, because gilrs, which Bevy uses for gamepads, has no rumble support there.
 >
-> **Note**: Bevy does not expose gyroscope or touchpad data, and this crate does not read it from the hardware. Your app must supply it, for example through HID or SDL2; gesture detection then works on that data. For adaptive triggers the crate only reports whether the controller has them. See the [Hardware Integration Guide](docs/HARDWARE_INTEGRATION_GUIDE.md).
+> **Gyroscope and touchpad**: Bevy does not expose them. The optional [SDL3 backend](#gyroscope-and-touchpad) reads them; without it your app must supply the data. A DualSense over USB on Linux was read this way in a prototype, and nothing else has been tried. For adaptive triggers the crate only reports whether the controller has them. See the [Hardware Integration Guide](docs/HARDWARE_INTEGRATION_GUIDE.md).
 
 ## Version Compatibility
 
@@ -60,7 +60,8 @@ A comprehensive game controller support module for the Bevy engine, inspired by 
 - **Input Device Detection**: Automatically detect and switch between mouse, keyboard, and gamepad input
 - **Input Action Mapping**: Abstract input actions with customizable bindings for gamepad, keyboard, and mouse
 - **Action State Tracking**: Query pressed, just_pressed, just_released states and analog values for any action
-- **Stick Settings**: Deadzone, plus separate sensitivity and inversion for each stick. The virtual cursor uses them; action bindings use their own thresholds, so apply `ControllerConfig::apply_deadzone_2d` and `apply_inversion` yourself when you read a stick directly
+- **Stick Settings**: Deadzone, plus separate sensitivity and inversion for each stick. The virtual cursor uses them; action bindings use their own thresholds, so apply `ControllerConfig::apply_deadzone_2d` and `apply_inversion` yourself when you read a stick directly. `swap_sticks` applies to both
+- **Held Actions and Menu Repeat**: `ActionState::held` and `just_pressed_or_repeated`, timed by `hold_threshold`, `repeat_delay`, and `repeat_rate`
 
 ### Controller Support
 
@@ -78,8 +79,8 @@ A comprehensive game controller support module for the Bevy engine, inspired by 
 - **Virtual Input Composites**: Combine buttons into virtual axes (`VirtualAxis`, `VirtualDPad`, `VirtualDPad3D`)
 - **Conditional Bindings**: Conditions based on game state or custom rules, which your systems evaluate
 - **Input State Machine**: Define state machines driven by input actions with automatic transitions
-- **Gyroscope Data**: Data types plus flick and shake detection for motion controls. Your app must supply the sensor data. For starting points, see [ps5_dualsense_motion.rs](examples/ps5_dualsense_motion.rs) and [switch_pro_gyro.rs](examples/switch_pro_gyro.rs)
-- **Touchpad Data**: Two-finger data types plus swipe, pinch and tap detection. Your app must supply the touch data. For starting points, see [ps5_dualsense_motion.rs](examples/ps5_dualsense_motion.rs) and [steam_touchpad.rs](examples/steam_touchpad.rs)
+- **Gyroscope Data**: Data types plus flick and shake detection for motion controls. The [SDL3 backend](#gyroscope-and-touchpad) or your app supplies the sensor data
+- **Touchpad Data**: Two-finger data types plus swipe, pinch and tap detection. The [SDL3 backend](#gyroscope-and-touchpad) or your app supplies the touch data
 
 ### Multiplayer
 
@@ -97,7 +98,7 @@ A comprehensive game controller support module for the Bevy engine, inspired by 
 ### Developer Tools
 
 - **Input Debugging**: Log button presses and stick movement
-- **Input Recording and Playback**: Containers for timed inputs. Your app calls `InputRecorder::record` and acts on `InputPlayback::get_next`; neither is connected to `ActionState`
+- **Input Recording and Playback**: Record what `ActionState` reports and play it back in place of real input, with `RecordingCommand` and `PlaybackCommand`
 - **Input Mocking**: `MockInput` and `MockInputPlugin` for unit testing input-dependent systems
 - **Build Helpers**: Generate icon manifests and organize controller assets at build time
 
@@ -144,7 +145,9 @@ bevy_archie = { version = "0.7", features = ["full"] }
 | `virtual_keyboard` | Controller-driven text input logic (you draw the keys) |
 | `remapping` | Runtime controller remapping (you build the menu) |
 | `motion-backends` | Motion backend abstractions - required by any motion backend |
-| `dualsense` | DualSense backend placeholder, does not read the controller yet |
+| `sdl3` | Reads gyroscope, accelerometer and touchpad data with an installed SDL3 |
+| `sdl3-static` | The same, building SDL3 from source (needs CMake and a C compiler) |
+| `dualsense` | Old name of `sdl3` |
 | `full` | Enables `icons`, `virtual_keyboard`, and `remapping` |
 
 No features are enabled by default; the core input, detection, icon, and configuration
@@ -160,8 +163,7 @@ APIs are always available.
 The `.rlib` size includes Rust metadata and monomorphization templates. After LTO and dead code elimination, bevy_archie adds roughly **0.5-1%** overhead on top of a typical Bevy application (~50-80 MB).
 
 The `.rlib` figures above are measured from `cargo build --release --lib` on `main`
-(Bevy 0.20, Rust 1.97.1). Enabling `motion-backends` and `dualsense` on top of `full`
-adds only ~60 KB.
+(Bevy 0.20, Rust 1.97.1). These figures do not include the SDL3 features.
 
 ## Quick Start
 
@@ -393,10 +395,13 @@ fn show_result(mut results: MessageReader<RemapEvent>) {
 ```
 
 - The new button replaces the action's old ones. Its stick and keyboard bindings stay.
-- A button that another action uses is reported as `RemapEvent::Conflict` and not applied.
-- East (B / Circle) and Escape cancel, so East cannot be assigned this way.
+- A button that another action uses is reported as `RemapEvent::Conflict` and not applied. Set
+  `RemappingSettings::on_conflict` to `ConflictBehavior::Swap` to exchange the buttons instead.
+- East (B / Circle) and Escape cancel. To let East be assigned, change
+  `RemappingSettings::cancel_button`.
 
-`SavedBindings` can be serialized to save the gamepad buttons. The crate draws no menu; `RemapButton`
+`ActionMap` and `PlayerActionMap` can be serialized to save every binding, for custom action
+types too. `SavedBindings` saves only the gamepad buttons. The crate draws no menu; `RemapButton`
 is a marker for your own UI. See [remapping.rs](examples/remapping.rs) for a complete example.
 
 ## Configuration
@@ -427,8 +432,32 @@ fn configure_controller(mut config: ResMut<ControllerConfig>) {
 `config.layout()` returns the layout currently in effect — the forced layout if one is set,
 otherwise the one detected for the gamepad in use.
 
-These settings are stored for your app to use, but nothing in the crate reads them yet:
-`swap_sticks`, `hold_threshold`, `repeat_delay`, and `repeat_rate`.
+`swap_sticks` exchanges the sticks for actions and the virtual cursor. `hold_threshold`,
+`repeat_delay`, and `repeat_rate` time `ActionState::held` and `just_pressed_or_repeated`.
+
+## Gyroscope and Touchpad
+
+Enable the `sdl3` feature (or `sdl3-static`) and add the plugin:
+
+```rust
+use bevy::prelude::*;
+use bevy_archie::motion::Sdl3MotionPlugin;
+use bevy_archie::prelude::*;
+
+fn main() {
+    App::new()
+        .add_plugins((DefaultPlugins, ControllerPlugin::default()))
+        .add_plugins(Sdl3MotionPlugin)
+        .run();
+}
+```
+
+Each gamepad then has `GyroData`, `AccelData`, and `TouchpadData`, and the gesture messages work.
+`MotionConfig::turning` gives the gyro with your deadzone and sensitivity, for aiming.
+
+On Linux, SDL needs access to the controller's `/dev/hidraw*` device, which usually takes a udev
+rule. Without it there is no motion data. Try it with
+[sdl3_motion.rs](examples/sdl3_motion.rs).
 
 ## Virtual Cursor
 
@@ -532,6 +561,10 @@ Bevy-archie includes several examples to help you get started:
 ### Advanced Hardware Integration
 
 These examples show how to integrate real hardware for gyro and touchpad:
+
+- **[sdl3_motion.rs](examples/sdl3_motion.rs)**: Gyroscope and touchpad of a real controller through SDL3 (needs the `sdl3` feature)
+
+The rest are templates for supplying the data yourself:
 
 - **[ps5_dualsense_motion.rs](examples/ps5_dualsense_motion.rs)**: DualSense gyro + touchpad via hidapi
   - Template: the HID code is commented out until you add `hidapi`
