@@ -12,6 +12,9 @@ on:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-Dwarnings"
+  # Bevy's debug info fills the Linux runner's disk when the tests are built
+  # for two feature sets. Debug assertions stay on.
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 # Default-deny: each job opts in to the minimum permissions it needs.
 permissions: {}
@@ -106,7 +109,6 @@ jobs:
 
       - name: Run tests (all features)
         run: cargo test --all-features
-        continue-on-error: true # virtual_keyboard test has known issue
 
   clippy:
     name: Clippy
