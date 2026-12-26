@@ -6,7 +6,7 @@ bevy\_archie follows [Semantic Versioning](https://semver.org/) and maintains co
 
 | Branch      | Bevy Version | Status             | Crate Version |
 | ----------- | ------------ | ------------------ | ------------- |
-| `main`      | 0.20.x       | Active Development | 0.7.x         |
+| `main`      | 0.20.x       | Active Development | 0.8.x         |
 | `bevy-0.19` | 0.19.x       | Maintenance mirror | 0.3.x         |
 | `bevy-0.18` | 0.18.x       | Maintenance mirror | 0.2.x         |
 
@@ -14,7 +14,7 @@ bevy\_archie follows [Semantic Versioning](https://semver.org/) and maintains co
 
 Bevy 0.17 support (crate `0.1.x`) is end-of-life. The `bevy-0.17` branch has been retired; the final 0.1.x releases remain on [crates.io](https://crates.io/crates/bevy_archie/versions) for existing consumers.
 
-- New development should target Bevy 0.20 (`main`, crate `0.7.x`)
+- New development should target Bevy 0.20 (`main`, crate `0.8.x`)
 - Bevy 0.19 maintenance-only patches target `bevy-0.19` (crate `0.3.x`)
 - Bevy 0.18 maintenance-only patches target `bevy-0.18` (crate `0.2.x`)
 
@@ -29,7 +29,8 @@ Bevy 0.17 support (crate `0.1.x`) is end-of-life. The `bevy-0.17` branch has bee
 
 | bevy\_archie | Bevy   | Rust    | Notes          |
 | ------------ | ------ | ------- | -------------- |
-| 0.7.x        | 0.20.x | 1.97.1+ | Current stable |
+| 0.8.x        | 0.20.x | 1.97.1+ | Current stable |
+| 0.7.x        | 0.20.x | 1.97.1+ | Maintenance    |
 | 0.6.x        | 0.20.x | 1.97.1+ | Maintenance    |
 | 0.5.x        | 0.20.x | 1.97.1+ | Maintenance    |
 | 0.3.x        | 0.19.x | 1.96+   | Maintenance    |
@@ -144,7 +145,7 @@ Users can select their Bevy version in `Cargo.toml`:
 ```toml
 # For Bevy 0.20
 [dependencies]
-bevy_archie = "0.7"
+bevy_archie = "0.8"
 
 # For Bevy 0.19
 [dependencies]

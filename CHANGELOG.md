@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
+Adds an SDL3 backend for motion and touchpad data, and finishes features that were only partly built.
 **This release has breaking changes**, listed under Changed and Removed.
 
 ### Added
@@ -685,7 +688,7 @@ This project follows [Semantic Versioning](https://semver.org/):
 
 ### Compatibility
 
-- **Bevy 0.20.x**: Current version (0.7.x)
+- **Bevy 0.20.x**: Current version (0.8.x)
 - Older Bevy versions are maintained on the `bevy-0.19` and `bevy-0.18` branches
 
 ### Deprecated Features
@@ -725,6 +728,7 @@ When contributing, please:
 
 ---
 
+[0.8.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.7.2..v0.8.0
 [0.7.2]: https://github.com/greysquirr3l/bevy-archie/compare/v0.7.1..v0.7.2
 [0.7.1]: https://github.com/greysquirr3l/bevy-archie/compare/v0.7.0..v0.7.1
 [0.7.0]: https://github.com/greysquirr3l/bevy-archie/compare/v0.6.0..v0.7.0

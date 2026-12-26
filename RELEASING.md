@@ -8,7 +8,8 @@ bevy-archie follows a version-based release strategy aligned with Bevy versions:
 
 | bevy-archie | Bevy | Branch      | Status      |
 | ----------- | ---- | ----------- | ----------- |
-| 0.7.x       | 0.20 | `main`      | Current     |
+| 0.8.x       | 0.20 | `main`      | Current     |
+| 0.7.x       | 0.20 | `main`      | Maintenance |
 | 0.6.x       | 0.20 | `main`      | Maintenance |
 | 0.5.x       | 0.20 | `main`      | Maintenance |
 | 0.3.x       | 0.19 | `bevy-0.19` | Maintenance |
@@ -16,7 +17,7 @@ bevy-archie follows a version-based release strategy aligned with Bevy versions:
 
 ## Branch Structure
 
-- **`main`** - Latest stable release (currently Bevy 0.20, crate `0.7.x`)
+- **`main`** - Latest stable release (currently Bevy 0.20, crate `0.8.x`)
 - **`bevy-0.19`** - Maintenance branch for Bevy 0.19.x (crate `0.3.x`)
 - **`bevy-0.18`** - Maintenance branch for Bevy 0.18.x (crate `0.2.x`)
 
@@ -31,11 +32,12 @@ Bug fixes and minor improvements for the current stable version.
 1. Ensure all changes are merged to `main`
 2. Update `CHANGELOG.md` with release date
 3. Bump version in `Cargo.toml`
-4. Commit: `git commit -am "chore: release v0.5.x"`
-5. Tag: `git tag v0.5.x`
-6. Push: `git push origin main --tags`
+4. Open a pull request and squash-merge it with the subject `chore: bump version to 0.5.x`
 
-The release workflow will automatically:
+Once CI passes on `main`, the auto-tag workflow tags that commit if its subject starts with `chore:`
+and contains `bump version`. Do not merge anything else until the tag appears.
+
+The release workflow will then automatically:
 
 - Publish to crates.io
 - Create a GitHub release with changelog notes

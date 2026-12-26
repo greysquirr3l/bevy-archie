@@ -301,3 +301,7 @@ jobs:
 
       - name: Run tests
         run: cargo test --features motion-backends
+
+      # Builds SDL3 from source, which the Linux job only proves on Linux
+      - name: Run SDL3 backend tests
+        run: cargo test --features sdl3-static --lib sdl3
