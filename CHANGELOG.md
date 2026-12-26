@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `hardware_test` example: a guided test of a real controller that prints a report
 
+### Fixed
+
+- **Motion gestures**: a shake or flick is reported once instead of on every frame, a flick no longer
+  counts as a shake, and turning the gamepad normally is no longer a shake (#86). A flick is now
+  reported when the movement ends
+
 ## [0.7.1] - 2026-12-25
 
 Fixes from an audit of 0.7.0, and corrects README claims that did not match the code. **If you use
