@@ -59,6 +59,58 @@ impl RemappingContext {
     }
 }
 
+/// What to do when a player picks a button that another action uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ConflictBehavior {
+    /// Send [`RemapEvent::Conflict`] and keep waiting for another button.
+    #[default]
+    Reject,
+    /// Give the other action the buttons the remapped action had before.
+    ///
+    /// Every action that uses the picked button gets them. The remap is still rejected if
+    /// one of those actions is not [remappable](crate::actions::Actionlike::is_remappable), or is
+    /// [required](crate::actions::Actionlike::is_required) and would be left without a button.
+    Swap,
+}
+
+/// Settings for remapping.
+#[derive(Debug, Clone, Resource)]
+pub struct RemappingSettings {
+    /// What to do when the picked button is in use.
+    pub on_conflict: ConflictBehavior,
+    /// Button that cancels remapping, B / Circle by default. It cannot be assigned. With
+    /// `None`, every button can be assigned and only Escape cancels.
+    pub cancel_button: Option<GamepadButton>,
+}
+
+impl Default for RemappingSettings {
+    fn default() -> Self {
+        Self {
+            on_conflict: ConflictBehavior::Reject,
+            cancel_button: Some(GamepadButton::East),
+        }
+    }
+}
+
+/// Buttons a player can assign.
+const ASSIGNABLE_BUTTONS: [GamepadButton; 15] = [
+    GamepadButton::South,
+    GamepadButton::East,
+    GamepadButton::North,
+    GamepadButton::West,
+    GamepadButton::LeftTrigger,
+    GamepadButton::RightTrigger,
+    GamepadButton::LeftTrigger2,
+    GamepadButton::RightTrigger2,
+    GamepadButton::LeftThumb,
+    GamepadButton::RightThumb,
+    GamepadButton::DPadUp,
+    GamepadButton::DPadDown,
+    GamepadButton::DPadLeft,
+    GamepadButton::DPadRight,
+    GamepadButton::Select,
+];
+
 /// Event to start remapping an action.
 #[derive(Debug, Clone, Message)]
 pub struct StartRemapEvent {
@@ -104,6 +156,16 @@ pub enum RemapEvent {
     TimedOut {
         /// The action that was being remapped.
         action: GameAction,
+    },
+    /// Another action gave up the picked button under [`ConflictBehavior::Swap`]. Sent
+    /// after [`RemapEvent::Success`], once for each such action.
+    Swapped {
+        /// The action that was remapped.
+        action: GameAction,
+        /// The action that gave up the button.
+        other_action: GameAction,
+        /// Every button that action has now.
+        other_buttons: Vec<GamepadButton>,
     },
     /// The button is already bound to another action.
     Conflict {
@@ -164,8 +226,11 @@ pub fn handle_start_remap(
 
 /// System to handle input during remapping.
 ///
-/// A button already bound to another action is reported as [`RemapEvent::Conflict`] and
-/// not applied; remapping keeps waiting for another button.
+/// [`RemappingSettings`] decides what happens to a button that another action uses.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy system signature; params are all distinct resources"
+)]
 pub fn handle_remap_input(
     mut context: ResMut<RemappingContext>,
     mut action_map: ResMut<ActionMap>,
@@ -174,12 +239,13 @@ pub fn handle_remap_input(
     time: Res<Time>,
     gamepads: Query<&Gamepad>,
     keyboard: Res<ButtonInput<KeyCode>>,
+    settings: Res<RemappingSettings>,
 ) {
     let Some(action) = context.action else {
         return;
     };
 
-    // Check for cancel (Escape key or B button)
+    // Check for cancel (Escape key or the cancel button)
     if keyboard.just_pressed(KeyCode::Escape) {
         remap_events.write(RemapEvent::Cancelled { action });
         context.cancel();
@@ -188,7 +254,10 @@ pub fn handle_remap_input(
     }
 
     for gamepad in gamepads.iter() {
-        if gamepad.just_pressed(GamepadButton::East) {
+        if settings
+            .cancel_button
+            .is_some_and(|button| gamepad.just_pressed(button))
+        {
             remap_events.write(RemapEvent::Cancelled { action });
             context.cancel();
             next_state.set(RemappingState::Inactive);
@@ -197,56 +266,34 @@ pub fn handle_remap_input(
     }
 
     // Check for button press to remap
-    for gamepad in gamepads.iter() {
-        let buttons_to_check = [
-            GamepadButton::South,
-            GamepadButton::North,
-            GamepadButton::West,
-            GamepadButton::LeftTrigger,
-            GamepadButton::RightTrigger,
-            GamepadButton::LeftTrigger2,
-            GamepadButton::RightTrigger2,
-            GamepadButton::LeftThumb,
-            GamepadButton::RightThumb,
-            GamepadButton::DPadUp,
-            GamepadButton::DPadDown,
-            GamepadButton::DPadLeft,
-            GamepadButton::DPadRight,
-            GamepadButton::Select,
-        ];
-
-        for button in buttons_to_check {
-            if gamepad.just_pressed(button) {
-                // Check for conflicts
-                let mut conflict = None;
-                for other_action in GameAction::all() {
-                    if *other_action != action
-                        && let Some(buttons) = action_map.gamepad_bindings.get(other_action)
-                        && buttons.contains(&button)
-                    {
-                        conflict = Some(*other_action);
-                        break;
-                    }
-                }
-
-                if let Some(conflicting_action) = conflict {
-                    remap_events.write(RemapEvent::Conflict {
+    let picked = gamepads.iter().find_map(|gamepad| {
+        ASSIGNABLE_BUTTONS
+            .into_iter()
+            .find(|button| gamepad.just_pressed(*button))
+    });
+    if let Some(button) = picked {
+        match rebind(&mut action_map, action, button, settings.on_conflict) {
+            Ok(swapped) => {
+                remap_events.write(RemapEvent::Success { action, button });
+                for (other_action, other_buttons) in swapped {
+                    remap_events.write(RemapEvent::Swapped {
                         action,
-                        conflicting_action,
-                        button,
+                        other_action,
+                        other_buttons,
                     });
-                } else {
-                    // Replace the buttons only, so stick bindings keep working
-                    action_map.gamepad_bindings.remove(&action);
-                    action_map.bind_gamepad(action, button);
-
-                    remap_events.write(RemapEvent::Success { action, button });
-                    context.cancel();
-                    next_state.set(RemappingState::Inactive);
                 }
-                return;
+                context.cancel();
+                next_state.set(RemappingState::Inactive);
+            }
+            Err(conflicting_action) => {
+                remap_events.write(RemapEvent::Conflict {
+                    action,
+                    conflicting_action,
+                    button,
+                });
             }
         }
+        return;
     }
 
     // Update timeout
@@ -256,6 +303,72 @@ pub fn handle_remap_input(
         context.cancel();
         next_state.set(RemappingState::Inactive);
     }
+}
+
+/// Actions that gave up a button, with the buttons each has now.
+type Swaps = Vec<(GameAction, Vec<GamepadButton>)>;
+
+/// Make `button` the only button of `action`. Stick bindings stay.
+///
+/// Fails with the action that stands in the way, changing nothing.
+fn rebind(
+    action_map: &mut ActionMap,
+    action: GameAction,
+    button: GamepadButton,
+    on_conflict: ConflictBehavior,
+) -> Result<Swaps, GameAction> {
+    let old = action_map
+        .gamepad_bindings
+        .get(&action)
+        .cloned()
+        .unwrap_or_default();
+    let others: Vec<GameAction> = GameAction::all()
+        .iter()
+        .copied()
+        .filter(|other| {
+            *other != action
+                && action_map
+                    .gamepad_bindings
+                    .get(other)
+                    .is_some_and(|buttons| buttons.contains(&button))
+        })
+        .collect();
+
+    let mut swaps = Swaps::new();
+    match on_conflict {
+        ConflictBehavior::Reject => {
+            if let Some(other) = others.first() {
+                return Err(*other);
+            }
+        }
+        // An action that already shares the button keeps sharing it
+        ConflictBehavior::Swap if old.contains(&button) => {}
+        ConflictBehavior::Swap => {
+            for other in others {
+                let mut buttons = action_map
+                    .gamepad_bindings
+                    .get(&other)
+                    .cloned()
+                    .unwrap_or_default();
+                buttons.retain(|bound| *bound != button);
+                for bound in &old {
+                    if !buttons.contains(bound) {
+                        buttons.push(*bound);
+                    }
+                }
+                if !other.is_remappable() || (other.is_required() && buttons.is_empty()) {
+                    return Err(other);
+                }
+                swaps.push((other, buttons));
+            }
+        }
+    }
+
+    for (other, buttons) in &swaps {
+        action_map.gamepad_bindings.insert(*other, buttons.clone());
+    }
+    action_map.gamepad_bindings.insert(action, vec![button]);
+    Ok(swaps)
 }
 
 /// System to reset bindings to defaults.
@@ -268,6 +381,7 @@ pub(crate) fn add_remapping_systems(app: &mut App) {
     app.init_state::<RemappingState>()
         .init_resource::<RemappingContext>()
         .init_resource::<SavedBindings>()
+        .init_resource::<RemappingSettings>()
         .add_message::<StartRemapEvent>()
         .add_message::<RemapEvent>()
         .add_systems(

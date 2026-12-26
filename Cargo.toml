@@ -23,8 +23,22 @@ virtual_keyboard = []
 remapping = []
 # Enable motion backend abstractions (required for any motion backend)
 motion-backends = []
-# Enable DualSense (PS5) controller support via HID
-dualsense = ["motion-backends", "dep:dualsense-rs"]
+# Read gyro, accelerometer and touchpad data with an installed SDL3
+sdl3 = ["motion-backends", "dep:sdl3-sys"]
+# The same, building SDL3 from source (needs CMake and a C compiler)
+sdl3-static = [
+    "sdl3",
+    "sdl3-sys/build-from-source-static",
+    "sdl3-sys/no-default-subsystems",
+    "sdl3-sys/sdl-joystick",
+    "sdl3-sys/sdl-hidapi",
+    "sdl3-sys/sdl-sensor",
+    "sdl3-sys/sdl-haptic",
+    "sdl3-sys/sdl-libc",
+    "sdl3-sys/sdl-unix-console-build",
+]
+# Old name of `sdl3`
+dualsense = ["sdl3"]
 # All features
 full = ["icons", "virtual_keyboard", "remapping"]
 
@@ -52,8 +66,8 @@ serde_json = "1.0.157"
 dirs = "7.0"
 # Grapheme-cluster aware text editing for the virtual keyboard
 unicode-segmentation = "1.13"
-# Optional: DualSense controller support via HID
-dualsense-rs = { version = "0.6", optional = true }
+# Optional: motion sensors and touchpads
+sdl3-sys = { version = "0.7.4", default-features = false, optional = true }
 
 # Optional dependencies for examples (not included in library)
 # Users who want to run hardware integration examples should add these:
@@ -84,6 +98,11 @@ path = "examples/hardware_test.rs"
 required-features = ["remapping"]
 # Its tests drive the checks with simulated input
 test = true
+
+[[example]]
+name = "sdl3_motion"
+path = "examples/sdl3_motion.rs"
+required-features = ["sdl3"]
 
 [[example]]
 name = "ps5_dualsense_motion"

@@ -122,16 +122,20 @@ impl AccelData {
     }
 }
 
-/// Configuration for gyro/accel calibration.
+/// Configuration for motion controls.
+///
+/// [`GyroData`] and [`AccelData`] always hold what the sensors measured. These settings
+/// change what is made of it: [`MotionConfig::turning`] and gesture detection.
 #[derive(Debug, Clone, Resource)]
 pub struct MotionConfig {
-    /// Gyro sensitivity multiplier.
+    /// Gyro sensitivity multiplier. At 2.0, turning half as fast has the same effect,
+    /// including for flicks.
     pub gyro_sensitivity: f32,
-    /// Gyro deadzone (rad/s).
+    /// Turning slower than this counts as not turning (rad/s).
     pub gyro_deadzone: f32,
-    /// Accelerometer sensitivity.
+    /// Accelerometer sensitivity multiplier. At 2.0, a shake needs half the force.
     pub accel_sensitivity: f32,
-    /// Whether motion controls are enabled.
+    /// Whether motion gestures are detected.
     pub enabled: bool,
 }
 
@@ -146,7 +150,22 @@ impl Default for MotionConfig {
     }
 }
 
-/// Gesture detection thresholds.
+impl MotionConfig {
+    /// How fast a gamepad turns, with the deadzone and sensitivity applied.
+    ///
+    /// Gives pitch, yaw and roll in rad/s, for aiming with the gyro. Zero while there is no
+    /// valid data.
+    #[must_use]
+    pub fn turning(&self, gyro: &GyroData) -> Vec3 {
+        if gyro.valid && gyro.exceeds_threshold(self.gyro_deadzone) {
+            Vec3::new(gyro.pitch, gyro.yaw, gyro.roll) * self.gyro_sensitivity
+        } else {
+            Vec3::ZERO
+        }
+    }
+}
+
+/// Kinds of motion gesture.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MotionGesture {
     /// Quick rotation.
@@ -227,14 +246,16 @@ pub fn update_accel_data(
     }
 }
 
-/// How hard a gamepad must be moved for it to count as a swing (m/s², without gravity).
+/// How hard a gamepad must be moved for it to count as a swing (m/s², without gravity), at
+/// an [`accel_sensitivity`](MotionConfig::accel_sensitivity) of 1.
 const SWING_ACCELERATION: f32 = 6.0;
 
 /// How many swings in alternating directions make a shake. Recorded flicks had up to six,
 /// because the hand stops and swings back.
 const SHAKE_SWINGS: u32 = 7;
 
-/// How fast a gamepad must turn at some point for the movement to be a flick (rad/s).
+/// How fast a gamepad must turn at some point for the movement to be a flick (rad/s), at a
+/// [`gyro_sensitivity`](MotionConfig::gyro_sensitivity) of 1.
 const FLICK_SPEED: f32 = 7.0;
 
 /// Longest movement that counts as a flick (seconds).
@@ -284,15 +305,25 @@ impl MotionTracker {
     }
 
     /// Follow the motion of one frame. Returns a gesture and its intensity.
-    fn update(&mut self, gyro: Vec3, accel: Vec3, delta: f32) -> Option<(MotionGesture, f32)> {
+    fn update(
+        &mut self,
+        gyro: Vec3,
+        accel: Vec3,
+        delta: f32,
+        config: &MotionConfig,
+    ) -> Option<(MotionGesture, f32)> {
         // Turn gravity along with the gamepad, then pull it towards the measured value
         let step = delta.min(MAX_STEP);
         self.gravity -= gyro.cross(self.gravity) * step;
         self.gravity += (accel - self.gravity) * (1.0 - (-step / GRAVITY_TIME).exp());
 
         let swing = accel - self.gravity;
-        let swinging = swing.length() > SWING_ACCELERATION;
-        let speed = gyro.length();
+        let swinging = swing.length() * config.accel_sensitivity > SWING_ACCELERATION;
+        let speed = if gyro.length() > config.gyro_deadzone {
+            gyro.length()
+        } else {
+            0.0
+        };
         let resting = !swinging && speed <= RESTING_SPEED;
         if resting && self.movement.is_none() {
             return None;
@@ -317,7 +348,8 @@ impl MotionTracker {
         }
         if movement.resting_for >= SETTLE_TIME {
             let over = self.movement.take()?;
-            if !over.shaken && over.top_speed > FLICK_SPEED && over.duration <= FLICK_TIME {
+            let fast = over.top_speed * config.gyro_sensitivity > FLICK_SPEED;
+            if !over.shaken && fast && over.duration <= FLICK_TIME {
                 return Some((MotionGesture::Flick, over.top_speed));
             }
         }
@@ -354,7 +386,8 @@ pub fn detect_motion_gestures(
         let tracker = trackers
             .entry(entity)
             .or_insert_with(|| MotionTracker::new(acceleration));
-        if let Some((gesture, intensity)) = tracker.update(turning, acceleration, time.delta_secs())
+        if let Some((gesture, intensity)) =
+            tracker.update(turning, acceleration, time.delta_secs(), &config)
         {
             gesture_events.write(MotionGestureDetected {
                 gamepad: entity,

@@ -37,6 +37,14 @@ Bevy 0.17 support (crate `0.1.x`) is end-of-life. The `bevy-0.17` branch has bee
 
 ## Upgrade Path
 
+### From bevy\_archie 0.7 to 0.8 (Bevy 0.20)
+
+- Add a `RemapEvent::Swapped` arm to exhaustive matches
+- Remove `NetworkInputPlugin` and `NetworkInputConfig`; they had no effect
+- Replace `DualSenseBackend` with `Sdl3MotionPlugin`
+- Bindings you saved by serializing `ActionMap` directly held nothing. `SavedBindings` files still load
+- If you changed `swap_sticks` or the `MotionConfig` values, they now take effect
+
 ### From bevy\_archie 0.7.1 to 0.7.2 (Bevy 0.20)
 
 No code changes are needed. If your app supplies motion data:

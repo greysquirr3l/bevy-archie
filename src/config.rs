@@ -253,16 +253,22 @@ pub struct ControllerConfig {
     /// Invert Y axis on right stick.
     pub invert_right_y: bool,
 
-    /// Swap left and right sticks.
+    /// Swap the left and right sticks, for actions bound to a stick and for the virtual
+    /// cursor.
+    ///
+    /// Sensitivity and inversion belong to what the stick controls, not to the physical
+    /// stick, so they stay with it when the sticks are swapped.
     pub swap_sticks: bool,
 
-    /// Time in seconds before a button press is considered "held".
+    /// Time in seconds before an action counts as held; see
+    /// [`ActionState::held`](crate::actions::ActionState::held).
     pub hold_threshold: f32,
 
-    /// Time in seconds between repeated inputs when holding.
+    /// Time in seconds an action must be held before it repeats; see
+    /// [`ActionState::just_pressed_or_repeated`](crate::actions::ActionState::just_pressed_or_repeated).
     pub repeat_delay: f32,
 
-    /// Time in seconds between subsequent repeats.
+    /// Time in seconds between subsequent repeats. Set to 0.0 to turn repeats off.
     pub repeat_rate: f32,
 }
 
@@ -312,6 +318,32 @@ impl ControllerConfig {
     #[must_use]
     pub fn axis_release_threshold(&self, press_threshold: f32) -> f32 {
         (press_threshold - self.axis_release_margin.max(0.0)).max(press_threshold * 0.5)
+    }
+
+    /// Get the axis to read for a stick axis, taking [`Self::swap_sticks`] into account.
+    ///
+    /// Use it when you read a stick directly. Other axes are returned unchanged.
+    #[must_use]
+    pub const fn stick_axis(&self, axis: GamepadAxis) -> GamepadAxis {
+        if !self.swap_sticks {
+            return axis;
+        }
+        match axis {
+            GamepadAxis::LeftStickX => GamepadAxis::RightStickX,
+            GamepadAxis::LeftStickY => GamepadAxis::RightStickY,
+            GamepadAxis::RightStickX => GamepadAxis::LeftStickX,
+            GamepadAxis::RightStickY => GamepadAxis::LeftStickY,
+            other => other,
+        }
+    }
+
+    /// How many times an action held for `time` seconds has repeated.
+    pub(crate) fn repeats_by(&self, time: f32) -> f32 {
+        if self.repeat_rate > 0.0 && time >= self.repeat_delay {
+            ((time - self.repeat_delay) / self.repeat_rate).floor() + 1.0
+        } else {
+            0.0
+        }
     }
 
     /// Get the effective left stick sensitivity value clamped to valid range.

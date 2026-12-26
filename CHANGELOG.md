@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**This release has breaking changes**, listed under Changed and Removed.
+
+### Added
+
+- `sdl3` and `sdl3-static` features with `Sdl3MotionPlugin`, which reads gyroscope, accelerometer and
+  touchpad data from real controllers (#78)
+- `ActionState::held`, `pressed_duration` and `just_pressed_or_repeated`, and `ControllerConfig::stick_axis` (#82)
+- `MotionConfig::turning` (#82)
+- `RemappingSettings` to swap buttons on a conflict and to change the cancel button (#84)
+
+### Fixed
+
+- `swap_sticks`, `hold_threshold`, `repeat_delay`, `repeat_rate`, `gyro_sensitivity`, `gyro_deadzone`
+  and `accel_sensitivity` now do something (#82)
+- `ActionMap` saves and loads its bindings instead of writing nothing (#83)
+- Input recording and playback are connected to `ActionState` (#85)
+
+### Changed
+
+- **Breaking:** `ActionMap<A>` is only serializable when `A` is, and its saved form changed. Loading
+  requires all four kinds of binding (#83)
+- **Breaking:** `RemapEvent` has a new `Swapped` variant (#84)
+- **Breaking:** `RecordedInput`, `InputRecorder`, `InputPlayback` and `PlaybackCommand` take the action
+  type, and `RecordedInput` has a new `dual_axis` field (#85)
+- **Breaking:** `handle_debug_commands` only toggles the debugger. `handle_recording_commands` handles
+  recording and playback (#85)
+- **Breaking:** `handle_remap_input` takes `RemappingSettings`
+- `dualsense` is now another name for `sdl3`, so it needs SDL3
+
+### Removed
+
+- **Breaking:** `NetworkInputConfig` and `NetworkInputPlugin`, which did nothing (#82)
+- **Breaking:** the `DualSenseBackend` placeholder and the `dualsense-rs` dependency (#78)
+
 ## [0.7.2] - 2026-12-26
 
 Fixes motion gestures being reported many times over. It only affects apps that supply gyroscope and

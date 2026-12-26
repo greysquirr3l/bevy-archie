@@ -37,8 +37,8 @@
 //! - Haptic feedback and rumble patterns
 //! - Input buffering and combo detection
 //! - Multiplayer controller ownership
-//! - Gyroscope, accelerometer and touchpad data types and gestures (the app supplies
-//!   the sensor data)
+//! - Gyroscope, accelerometer and touchpad data types and gestures, read from real
+//!   controllers with the `sdl3` feature or supplied by the app
 //! - Action modifiers (hold, double-tap, long-press)
 //! - Controller profiles and auto-detection
 //! - Debug logging of gamepad input
@@ -131,7 +131,10 @@ pub mod prelude {
     };
 
     #[cfg(feature = "remapping")]
-    pub use crate::remapping::{RemapButton, RemapEvent, RemappingState, StartRemapEvent};
+    pub use crate::remapping::{
+        ConflictBehavior, RemapButton, RemapEvent, RemappingSettings, RemappingState,
+        StartRemapEvent,
+    };
 
     pub use crate::virtual_cursor::{VirtualCursor, VirtualCursorClick, VirtualCursorState};
 
