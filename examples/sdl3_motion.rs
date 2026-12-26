@@ -41,7 +41,8 @@ fn setup(mut commands: Commands) {
 }
 
 fn show(
-    pads: Query<(&GyroData, &AccelData, &TouchpadData)>,
+    // Unplugged gamepads keep their entity and sensor data, but not `Gamepad`
+    pads: Query<(&GyroData, &AccelData, &TouchpadData), With<Gamepad>>,
     motion: Res<MotionConfig>,
     mut moves: MessageReader<MotionGestureDetected>,
     mut touches: MessageReader<TouchpadGestureEvent>,
